@@ -29,12 +29,26 @@ try
     builder.Host.UseWindowsService(options =>
         options.ServiceName = "DocControl.Web");
 
-    // Dynamic Verifier Node Configuration
-    builder.Configuration.AddJsonFile("nodes.json", optional: true, reloadOnChange: true);
-    string baseDirNodes = Path.Combine(AppContext.BaseDirectory, "nodes.json");
-    if (File.Exists(baseDirNodes) && !File.Exists(Path.Combine(builder.Environment.ContentRootPath, "nodes.json")))
+    // На Linux симлинки /opt/doccontrol/web/appsettings.json -> /etc/doccontrol/web.appsettings.json
+    // не триггерят inotify при изменении целевого файла, поэтому подключаем реальный файл в /etc/doccontrol напрямую
+    if (OperatingSystem.IsLinux() && File.Exists("/etc/doccontrol/web.appsettings.json"))
     {
-        builder.Configuration.AddJsonFile(baseDirNodes, optional: true, reloadOnChange: true);
+        builder.Configuration.AddJsonFile("/etc/doccontrol/web.appsettings.json", optional: true, reloadOnChange: true);
+    }
+
+    // Dynamic Verifier Node Configuration
+    if (OperatingSystem.IsLinux() && File.Exists("/etc/doccontrol/nodes.json"))
+    {
+        builder.Configuration.AddJsonFile("/etc/doccontrol/nodes.json", optional: true, reloadOnChange: true);
+    }
+    else
+    {
+        builder.Configuration.AddJsonFile("nodes.json", optional: true, reloadOnChange: true);
+        string baseDirNodes = Path.Combine(AppContext.BaseDirectory, "nodes.json");
+        if (File.Exists(baseDirNodes) && !File.Exists(Path.Combine(builder.Environment.ContentRootPath, "nodes.json")))
+        {
+            builder.Configuration.AddJsonFile(baseDirNodes, optional: true, reloadOnChange: true);
+        }
     }
 
     // Network / Listening URLs & Domains + TLS Certificate Resolution

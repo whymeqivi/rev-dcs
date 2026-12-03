@@ -22,12 +22,25 @@ try
 {
     var builder = Host.CreateApplicationBuilder(args);
 
-    // Dynamic Verifier Node Configuration
-    builder.Configuration.AddJsonFile("nodes.json", optional: true, reloadOnChange: true);
-    string baseDirNodes = Path.Combine(AppContext.BaseDirectory, "nodes.json");
-    if (File.Exists(baseDirNodes) && !File.Exists(Path.Combine(builder.Environment.ContentRootPath, "nodes.json")))
+    // На Linux симлинки не триггерят inotify на целевом файле, поэтому подключаем реальные конфиги в /etc/doccontrol напрямую
+    if (OperatingSystem.IsLinux() && File.Exists("/etc/doccontrol/worker.appsettings.json"))
     {
-        builder.Configuration.AddJsonFile(baseDirNodes, optional: true, reloadOnChange: true);
+        builder.Configuration.AddJsonFile("/etc/doccontrol/worker.appsettings.json", optional: true, reloadOnChange: true);
+    }
+
+    // Dynamic Verifier Node Configuration
+    if (OperatingSystem.IsLinux() && File.Exists("/etc/doccontrol/nodes.json"))
+    {
+        builder.Configuration.AddJsonFile("/etc/doccontrol/nodes.json", optional: true, reloadOnChange: true);
+    }
+    else
+    {
+        builder.Configuration.AddJsonFile("nodes.json", optional: true, reloadOnChange: true);
+        string baseDirNodes = Path.Combine(AppContext.BaseDirectory, "nodes.json");
+        if (File.Exists(baseDirNodes) && !File.Exists(Path.Combine(builder.Environment.ContentRootPath, "nodes.json")))
+        {
+            builder.Configuration.AddJsonFile(baseDirNodes, optional: true, reloadOnChange: true);
+        }
     }
 
     // Serilog

@@ -905,8 +905,16 @@ static void MenuStorageAndSecurity(string webPath, string workerPath)
         Console.WriteLine($"  Папка Выход    (Storage:OutputRoot)    : {outRoot}");
         Console.WriteLine($"  Белый список безопасности (AllowedRoots): {allowedRootsCount} путей");
         Console.WriteLine();
-        Console.WriteLine("  1. Установить отслеживаемый путь (WatchPath / SourceRoot)");
-        Console.WriteLine("  2. Настроить целевую папку выхода (Storage:OutputRoot)");
+        if (OperatingSystem.IsLinux())
+        {
+            Console.WriteLine("  1. Добавить / настроить WatchPath (Источник: локально или SMB-шара)");
+            Console.WriteLine("  2. Добавить / настроить OutputDir (Выход: локально или SMB-шара)");
+        }
+        else
+        {
+            Console.WriteLine("  1. Добавить / настроить WatchPath (Источник)");
+            Console.WriteLine("  2. Добавить / настроить OutputDir (Выход)");
+        }
         Console.WriteLine("  3. Добавить путь в белый список безопасности (Security:AllowedRoots)");
         Console.WriteLine("  4. Удалить путь из белого списка безопасности");
         Console.WriteLine("  5. Проверить доступность директории (SMB / тест прав на запись)");
@@ -951,9 +959,46 @@ static void MenuStorageAndSecurity(string webPath, string workerPath)
 
 static void AddAllowedRoot(string webPath, string workerPath)
 {
-    Console.Write("\nВведите путь для добавления в белый список (например, Y:\\ или \\\\SERVER\\share): ");
-    var input = Console.ReadLine()?.Trim();
-    if (string.IsNullOrWhiteSpace(input)) return;
+    string example = OperatingSystem.IsWindows()
+        ? @"Y:\ или \\SERVER\share"
+        : "/srv/doccontrol/output";
+    Console.Write($"\nВведите абсолютный путь для добавления в белый список (например, {example}; 0 или Enter — отмена): ");
+    var input = Console.ReadLine()?.Trim().Trim('"', '\'');
+    if (string.IsNullOrWhiteSpace(input) || input == "0")
+    {
+        Console.WriteLine("Отменено.");
+        return;
+    }
+
+    if (!Path.IsPathRooted(input))
+    {
+        Console.ForegroundColor = ConsoleColor.Red;
+        Console.WriteLine($"[-] Некорректный путь '{input}'. Укажите абсолютный путь (например, {example}).");
+        Console.ResetColor();
+        return;
+    }
+
+    if (OperatingSystem.IsLinux() &&
+        (input.StartsWith("/root", StringComparison.Ordinal) || input.StartsWith("/home", StringComparison.Ordinal)))
+    {
+        Console.ForegroundColor = ConsoleColor.Yellow;
+        Console.WriteLine("[!] ВНИМАНИЕ: Службы systemd работают с ProtectHome=true — каталоги /root и /home для них полностью скрыты.");
+        Console.WriteLine("    Рекомендуется монтировать сетевые папки внутрь /srv/doccontrol/ (например, /srv/doccontrol/output).");
+        Console.ResetColor();
+    }
+
+    if (!Directory.Exists(input))
+    {
+        Console.ForegroundColor = ConsoleColor.Yellow;
+        Console.Write($"[!] Каталог '{input}' сейчас не существует на диске. Всё равно добавить в белый список? (y/n) [n]: ");
+        Console.ResetColor();
+        var confirm = Console.ReadLine()?.Trim().ToLowerInvariant();
+        if (confirm != "y" && confirm != "д" && confirm != "yes")
+        {
+            Console.WriteLine("Отменено.");
+            return;
+        }
+    }
 
     void AddTo(string path) => UpdateConfig(path, doc =>
     {
@@ -982,9 +1027,49 @@ static void AddAllowedRoot(string webPath, string workerPath)
 
 static void RemoveAllowedRoot(string webPath, string workerPath)
 {
-    Console.Write("\nВведите путь для удаления из белого списка: ");
-    var input = Console.ReadLine()?.Trim();
-    if (string.IsNullOrWhiteSpace(input)) return;
+    var existing = new List<string>();
+    try
+    {
+        string cfg = File.Exists(webPath) ? webPath : workerPath;
+        if (File.Exists(cfg))
+        {
+            var doc = JsonNode.Parse(File.ReadAllText(cfg));
+            var arr = doc?["Security"]?["AllowedRoots"]?.AsArray();
+            if (arr != null)
+            {
+                foreach (var item in arr)
+                {
+                    var s = item?.ToString();
+                    if (!string.IsNullOrWhiteSpace(s)) existing.Add(s);
+                }
+            }
+        }
+    }
+    catch { }
+
+    if (existing.Count == 0)
+    {
+        Console.WriteLine("\nБелый список пуст.");
+        return;
+    }
+
+    Console.WriteLine("\nТекущий белый список путей:");
+    for (int i = 0; i < existing.Count; i++)
+        Console.WriteLine($"  {i + 1}. {existing[i]}");
+
+    Console.Write("\nВведите номер (1-" + existing.Count + ") или точный путь для удаления [0 или Enter — отмена]: ");
+    var input = Console.ReadLine()?.Trim().Trim('"', '\'');
+    if (string.IsNullOrWhiteSpace(input) || input == "0")
+    {
+        Console.WriteLine("Отменено.");
+        return;
+    }
+
+    string targetToRemove = input;
+    if (int.TryParse(input, out int idx) && idx >= 1 && idx <= existing.Count)
+    {
+        targetToRemove = existing[idx - 1];
+    }
 
     void RemoveFrom(string path) => UpdateConfig(path, doc =>
     {
@@ -993,7 +1078,7 @@ static void RemoveAllowedRoot(string webPath, string workerPath)
         {
             for (int i = roots.Count - 1; i >= 0; i--)
             {
-                if (string.Equals(roots[i]?.ToString(), input, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(roots[i]?.ToString(), targetToRemove, StringComparison.OrdinalIgnoreCase))
                 {
                     roots.RemoveAt(i);
                 }
@@ -1005,111 +1090,262 @@ static void RemoveAllowedRoot(string webPath, string workerPath)
     RemoveFrom(workerPath);
 
     Console.ForegroundColor = ConsoleColor.Green;
-    Console.WriteLine($"[OK] Путь '{input}' удален из белого списка.");
+    Console.WriteLine($"[OK] Путь '{targetToRemove}' удален из белого списка.");
     Console.ResetColor();
 }
 
 static void SetWatchPath(string webPath, string workerPath)
 {
-    Console.Write("\nВведите путь для автоматического мониторинга изменений: ");
-    var input = Console.ReadLine()?.Trim();
-    if (string.IsNullOrWhiteSpace(input)) return;
+    Console.ForegroundColor = ConsoleColor.Cyan;
+    Console.WriteLine("\n─── Добавление / настройка WatchPath (Папка Источника) ───");
+    Console.ResetColor();
+
+    string? selectedPath = null;
+
+    if (OperatingSystem.IsLinux())
+    {
+        Console.WriteLine("  1. Локальная папка на сервере (по умолчанию /srv/doccontrol/source)");
+        Console.WriteLine("  2. Сетевая SMB/Windows-шара (автомонтирование в /srv/doccontrol/source + /etc/fstab)");
+        Console.WriteLine("  0. Отмена");
+        Console.Write("\nВыберите вариант [0-2]: ");
+        var mode = Console.ReadLine()?.Trim();
+        if (string.IsNullOrEmpty(mode) || mode == "0")
+        {
+            Console.WriteLine("Отменено.");
+            return;
+        }
+
+        if (mode == "2")
+        {
+            selectedPath = MountLinuxSmbShareWizard("source", requireWriteTest: false);
+            if (string.IsNullOrWhiteSpace(selectedPath))
+                return;
+        }
+        else if (mode == "1")
+        {
+            Console.Write("\nВведите абсолютный путь папки источника [/srv/doccontrol/source; 0 — отмена]: ");
+            var raw = Console.ReadLine()?.Trim().Trim('"', '\'');
+            if (raw == "0") { Console.WriteLine("Отменено."); return; }
+            selectedPath = string.IsNullOrWhiteSpace(raw) ? "/srv/doccontrol/source" : raw;
+        }
+        else
+        {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine("Неизвестный выбор.");
+            Console.ResetColor();
+            return;
+        }
+    }
+    else
+    {
+        Console.Write("\nВведите локальный или сетевой UNC-путь источника (например, Y:\\Source или \\\\SERVER\\Source; 0 или Enter — отмена): ");
+        var raw = Console.ReadLine()?.Trim().Trim('"', '\'');
+        if (string.IsNullOrWhiteSpace(raw) || raw == "0")
+        {
+            Console.WriteLine("Отменено.");
+            return;
+        }
+        selectedPath = raw;
+    }
+
+    if (!Path.IsPathRooted(selectedPath))
+    {
+        Console.ForegroundColor = ConsoleColor.Red;
+        Console.WriteLine($"[-] Некорректный путь '{selectedPath}'. Укажите абсолютный путь.");
+        Console.ResetColor();
+        return;
+    }
+
+    if (OperatingSystem.IsLinux())
+    {
+        WarnIfLinuxSandboxBlocked(selectedPath);
+        EnsureLocalLinuxFolderReady(selectedPath);
+        TestDirectoryAccessAsServiceUser(selectedPath, testWrite: false);
+    }
+    else if (!Directory.Exists(selectedPath))
+    {
+        Console.ForegroundColor = ConsoleColor.Yellow;
+        Console.WriteLine($"[!] Директория '{selectedPath}' сейчас недоступна (путь всё равно будет сохранён).");
+        Console.ResetColor();
+    }
+
+    Console.Write("\nДобавить путь в белый список безопасности (Security:AllowedRoots)? (y/n) [y]: ");
+    var allowAns = Console.ReadLine()?.Trim().ToLowerInvariant();
+    if (string.IsNullOrEmpty(allowAns) || allowAns == "y" || allowAns == "д" || allowAns == "yes")
+    {
+        AddAllowedRootDirect(webPath, selectedPath);
+        AddAllowedRootDirect(workerPath, selectedPath);
+    }
 
     void SetIn(string path) => UpdateConfig(path, doc =>
     {
         if (doc["FileMonitor"] == null)
             doc["FileMonitor"] = new JsonObject();
 
-        doc["FileMonitor"]!["WatchPath"] = input;
+        doc["FileMonitor"]!["WatchPath"] = selectedPath;
 
         if (doc["Storage"] == null)
             doc["Storage"] = new JsonObject();
-        doc["Storage"]!["SourceRoot"] = input;
+        doc["Storage"]!["SourceRoot"] = selectedPath;
     });
 
     SetIn(webPath);
     SetIn(workerPath);
 
     Console.ForegroundColor = ConsoleColor.Green;
-    Console.WriteLine($"[OK] WatchPath установлен на '{input}'.");
+    Console.WriteLine($"\n[OK] WatchPath / SourceRoot сохранён в Web и Worker: {selectedPath}");
     Console.ResetColor();
+
+    PromptLinuxServiceRestartIfApplicable();
 }
 
 static void SetOutputRoot(string webPath, string workerPath)
 {
     Console.ForegroundColor = ConsoleColor.Cyan;
-    Console.WriteLine("\n─── Настройка целевой папки Выхода (Storage:OutputRoot) ───");
+    Console.WriteLine("\n─── Добавление / настройка OutputDir (Целевая папка Выхода) ───");
     Console.ResetColor();
     Console.WriteLine("Папка выхода предназначена для готовых комплектов и версий со штампами.");
     Console.WriteLine("Иерархия каталогов из Источника автоматически проецируется в Выход.");
-    Console.WriteLine("Оставьте ввод ПУСТЫМ, чтобы сбросить в локальный режим (папка '_output' внутри каждого комплекта).");
     Console.WriteLine();
-    Console.Write("Введите локальный или сетевой UNC-путь (OutputRoot): ");
-    var input = Console.ReadLine()?.Trim().Trim('"', '\'');
 
-    if (string.IsNullOrWhiteSpace(input))
-    {
-        Console.WriteLine("\nСброс к локальному режиму (_output)...");
-        UpdateOutputRoot(webPath, "");
-        UpdateOutputRoot(workerPath, "");
-        Console.ForegroundColor = ConsoleColor.Green;
-        Console.WriteLine("[OK] Папка выхода сброшена. Режим по умолчанию: сохранение в '_output' комплекта.");
-        Console.ResetColor();
-        return;
-    }
+    string? input = null;
 
-    Console.WriteLine($"\n[1/3] Проверка существования директории '{input}'...");
-    bool exists = false;
-    try
+    if (OperatingSystem.IsLinux())
     {
-        exists = Directory.Exists(input);
-    }
-    catch (Exception ex)
-    {
-        Console.ForegroundColor = ConsoleColor.Yellow;
-        Console.WriteLine($"[!] Предупреждение: сетевой путь сейчас недоступен ({ex.Message}).");
-        Console.ResetColor();
-    }
-
-    if (exists)
-    {
-        Console.ForegroundColor = ConsoleColor.Green;
-        Console.WriteLine("[+] Директория существует и доступна на чтение.");
-        Console.ResetColor();
-
-        Console.Write("[2/3] Выполнить тест прав на запись в целевую папку? (y/n) [y]: ");
-        var ans = Console.ReadLine()?.Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(ans) || ans == "y" || ans == "д")
+        Console.WriteLine("  1. Локальная папка на сервере (по умолчанию /srv/doccontrol/output)");
+        Console.WriteLine("  2. Сетевая SMB/Windows-шара (автомонтирование в /srv/doccontrol/output + /etc/fstab)");
+        Console.WriteLine("  3. Сбросить в локальный режим (папка '_output' внутри каждого комплекта)");
+        Console.WriteLine("  0. Отмена");
+        Console.Write("\nВыберите вариант [0-3]: ");
+        var mode = Console.ReadLine()?.Trim();
+        if (string.IsNullOrEmpty(mode) || mode == "0")
         {
-            string testFile = Path.Combine(input, $".test_output_write_{Guid.NewGuid():N}.tmp");
-            try
-            {
-                File.WriteAllText(testFile, "dcs_test");
-                File.Delete(testFile);
-                Console.ForegroundColor = ConsoleColor.Green;
-                Console.WriteLine("[+] Тест записи и удаления тестового файла пройден успешно. Права подтверждены!");
-                Console.ResetColor();
-            }
-            catch (Exception ex)
-            {
-                Console.ForegroundColor = ConsoleColor.Red;
-                Console.WriteLine($"[-] Ошибка проверки прав на запись: {ex.Message}");
-                Console.WriteLine("    Внимание: Воркер не сможет сохранять готовые файлы без прав на запись.");
-                Console.ResetColor();
-            }
+            Console.WriteLine("Отменено.");
+            return;
+        }
+
+        if (mode == "3")
+        {
+            Console.WriteLine("\nСброс к локальному режиму (_output)...");
+            UpdateOutputRoot(webPath, "");
+            UpdateOutputRoot(workerPath, "");
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine("[OK] Папка выхода сброшена. Режим по умолчанию: сохранение в '_output' комплекта.");
+            Console.ResetColor();
+            PromptLinuxServiceRestartIfApplicable();
+            return;
+        }
+
+        if (mode == "2")
+        {
+            input = MountLinuxSmbShareWizard("output", requireWriteTest: true);
+            if (string.IsNullOrWhiteSpace(input))
+                return;
+        }
+        else if (mode == "1")
+        {
+            Console.Write("\nВведите абсолютный путь папки выхода [/srv/doccontrol/output; 0 — отмена]: ");
+            var raw = Console.ReadLine()?.Trim().Trim('"', '\'');
+            if (raw == "0") { Console.WriteLine("Отменено."); return; }
+            input = string.IsNullOrWhiteSpace(raw) ? "/srv/doccontrol/output" : raw;
+        }
+        else
+        {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine("Неизвестный выбор.");
+            Console.ResetColor();
+            return;
         }
     }
     else
     {
-        Console.ForegroundColor = ConsoleColor.Yellow;
-        Console.WriteLine($"[!] Директория не найдена или сетевой узел временно недоступен.");
-        Console.WriteLine("    Путь всё равно может быть сохранён в конфигурацию (система перейдёт в режим автоповтора подключения).");
-        Console.ResetColor();
+        Console.WriteLine("Оставьте ввод ПУСТЫМ, чтобы сбросить в локальный режим (папка '_output' внутри каждого комплекта).");
+        Console.Write("Введите локальный или сетевой UNC-путь OutputDir (0 — отмена): ");
+        var raw = Console.ReadLine()?.Trim().Trim('"', '\'');
+        if (raw == "0")
+        {
+            Console.WriteLine("Отменено.");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            Console.WriteLine("\nСброс к локальному режиму (_output)...");
+            UpdateOutputRoot(webPath, "");
+            UpdateOutputRoot(workerPath, "");
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine("[OK] Папка выхода сброшена. Режим по умолчанию: сохранение в '_output' комплекта.");
+            Console.ResetColor();
+            return;
+        }
+        input = raw;
     }
 
-    Console.Write("\n[3/3] Добавить путь в белый список безопасности (Security:AllowedRoots), если его там нет? (y/n) [y]: ");
+    if (!Path.IsPathRooted(input))
+    {
+        Console.ForegroundColor = ConsoleColor.Red;
+        Console.WriteLine($"[-] Некорректный путь '{input}'. Укажите абсолютный путь.");
+        Console.ResetColor();
+        return;
+    }
+
+    if (OperatingSystem.IsLinux())
+    {
+        WarnIfLinuxSandboxBlocked(input);
+        EnsureLocalLinuxFolderReady(input);
+        TestDirectoryAccessAsServiceUser(input, testWrite: true);
+    }
+    else
+    {
+        Console.WriteLine($"\n[1/3] Проверка существования директории '{input}'...");
+        bool exists = false;
+        try { exists = Directory.Exists(input); }
+        catch (Exception ex)
+        {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine($"[!] Предупреждение: сетевой путь сейчас недоступен ({ex.Message}).");
+            Console.ResetColor();
+        }
+
+        if (exists)
+        {
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine("[+] Директория существует и доступна на чтение.");
+            Console.ResetColor();
+
+            Console.Write("[2/3] Выполнить тест прав на запись в целевую папку? (y/n) [y]: ");
+            var ans = Console.ReadLine()?.Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(ans) || ans == "y" || ans == "д")
+            {
+                string testFile = Path.Combine(input, $".test_output_write_{Guid.NewGuid():N}.tmp");
+                try
+                {
+                    File.WriteAllText(testFile, "dcs_test");
+                    File.Delete(testFile);
+                    Console.ForegroundColor = ConsoleColor.Green;
+                    Console.WriteLine("[+] Тест записи и удаления тестового файла пройден успешно. Права подтверждены!");
+                    Console.ResetColor();
+                }
+                catch (Exception ex)
+                {
+                    Console.ForegroundColor = ConsoleColor.Red;
+                    Console.WriteLine($"[-] Ошибка проверки прав на запись: {ex.Message}");
+                    Console.WriteLine("    Внимание: Воркер не сможет сохранять готовые файлы без прав на запись.");
+                    Console.ResetColor();
+                }
+            }
+        }
+        else
+        {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine($"[!] Директория не найдена или сетевой узел временно недоступен.");
+            Console.WriteLine("    Путь всё равно может быть сохранён в конфигурацию (система перейдёт в режим автоповтора подключения).");
+            Console.ResetColor();
+        }
+    }
+
+    Console.Write("\nДобавить путь в белый список безопасности (Security:AllowedRoots), если его там нет? (y/n) [y]: ");
     var allowAns = Console.ReadLine()?.Trim().ToLowerInvariant();
-    if (string.IsNullOrEmpty(allowAns) || allowAns == "y" || allowAns == "д")
+    if (string.IsNullOrEmpty(allowAns) || allowAns == "y" || allowAns == "д" || allowAns == "yes")
     {
         AddAllowedRootDirect(webPath, input);
         AddAllowedRootDirect(workerPath, input);
@@ -1119,16 +1355,24 @@ static void SetOutputRoot(string webPath, string workerPath)
     UpdateOutputRoot(workerPath, input);
 
     Console.ForegroundColor = ConsoleColor.Green;
-    Console.WriteLine($"\n[OK] Папка выхода успешно сохранена в Web и Worker: {input}");
-    Console.WriteLine("     Для применения изменений перезапустите Web и Worker.");
+    Console.WriteLine($"\n[OK] Папка выхода (OutputDir) успешно сохранена в Web и Worker: {input}");
     Console.ResetColor();
+
+    PromptLinuxServiceRestartIfApplicable();
 }
 
 static void TestPathPermissions()
 {
-    Console.Write("\nВведите проверяемый локальный или сетевой путь: ");
-    var path = Console.ReadLine()?.Trim();
-    if (string.IsNullOrWhiteSpace(path)) return;
+    Console.Write("\nВведите проверяемый локальный или сетевой путь [0 или Enter — отмена]: ");
+    var path = Console.ReadLine()?.Trim().Trim('"', '\'');
+    if (string.IsNullOrWhiteSpace(path) || path == "0") return;
+
+    if (OperatingSystem.IsLinux())
+    {
+        WarnIfLinuxSandboxBlocked(path);
+        TestDirectoryAccessAsServiceUser(path, testWrite: true);
+        return;
+    }
 
     Console.WriteLine($"\n[1/3] Проверка существования директории...");
     if (!Directory.Exists(path))
@@ -1162,6 +1406,423 @@ static void TestPathPermissions()
         Console.ForegroundColor = ConsoleColor.Red;
         Console.WriteLine($"[-] Ошибка доступа на запись: {ex.Message}");
         Console.ResetColor();
+    }
+}
+
+static void WarnIfLinuxSandboxBlocked(string path)
+{
+    if (!OperatingSystem.IsLinux()) return;
+
+    if (path.StartsWith("/root", StringComparison.Ordinal) || path.StartsWith("/home", StringComparison.Ordinal))
+    {
+        Console.ForegroundColor = ConsoleColor.Red;
+        Console.WriteLine("\n[!] КРИТИЧНО ДЛЯ LINUX SYSTEMD:");
+        Console.WriteLine("    Службы dcs-web и dcs-worker работают с ProtectHome=true — каталоги /root и /home для них ПОЛНОСТЬЮ СКРЫТЫ.");
+        Console.WriteLine("    Используйте каталог внутри /srv/doccontrol/ (например, /srv/doccontrol/source или /srv/doccontrol/output).");
+        Console.ResetColor();
+    }
+    else if (!path.StartsWith("/srv/doccontrol", StringComparison.Ordinal) &&
+             !path.StartsWith("/var/lib/doccontrol", StringComparison.Ordinal))
+    {
+        Console.ForegroundColor = ConsoleColor.Yellow;
+        Console.WriteLine("\n[!] ВНИМАНИЕ: Службы systemd работают с ProtectSystem=strict.");
+        Console.WriteLine("    Запись по умолчанию разрешена в /srv/doccontrol. Если каталог вне /srv/doccontrol,");
+        Console.WriteLine("    добавьте его в ReadWritePaths в unit-файлах dcs-web.service и dcs-worker.service.");
+        Console.ResetColor();
+    }
+}
+
+static void EnsureLocalLinuxFolderReady(string path)
+{
+    if (!OperatingSystem.IsLinux()) return;
+    if (Directory.Exists(path)) return;
+
+    Console.Write($"\nКаталог '{path}' не существует. Создать его и выдать права пользователю doccontrol? (y/n) [y]: ");
+    var ans = Console.ReadLine()?.Trim().ToLowerInvariant();
+    if (string.IsNullOrEmpty(ans) || ans == "y" || ans == "д" || ans == "yes")
+    {
+        try
+        {
+            Directory.CreateDirectory(path);
+            TryChownToServiceUser(path);
+            RunProcessCapture("chmod", ["0770", path]);
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine($"[+] Каталог '{path}' создан (владелец doccontrol:doccontrol, права 0770).");
+            Console.ResetColor();
+        }
+        catch (Exception ex)
+        {
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine($"[-] Не удалось создать каталог '{path}': {ex.Message}");
+            Console.ResetColor();
+        }
+    }
+}
+
+static void TestDirectoryAccessAsServiceUser(string path, bool testWrite)
+{
+    bool hasServiceUser = OperatingSystem.IsLinux() &&
+                          RunProcessCapture("id", ["-u", "doccontrol"]).ExitCode == 0 &&
+                          RunProcessCapture("id", ["-u"]).StdOut.Trim() == "0";
+
+    string who = hasServiceUser ? "пользователя службы doccontrol" : "текущего пользователя";
+    Console.WriteLine($"\nПроверка доступа к '{path}' от имени {who}...");
+
+    if (hasServiceUser)
+    {
+        var readRes = RunProcessCapture("runuser", ["-u", "doccontrol", "--", "test", "-r", path]);
+        var execRes = RunProcessCapture("runuser", ["-u", "doccontrol", "--", "test", "-x", path]);
+        if (readRes.ExitCode != 0 || execRes.ExitCode != 0)
+        {
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine($"[-] Пользователь doccontrol НЕ может читать '{path}'. Проверьте владельца (chown) или опции монтирования (uid=doccontrol,gid=doccontrol).");
+            Console.ResetColor();
+            return;
+        }
+
+        Console.ForegroundColor = ConsoleColor.Green;
+        Console.WriteLine($"[+] Чтение '{path}' от имени doccontrol: OK.");
+        Console.ResetColor();
+
+        if (testWrite)
+        {
+            string probe = Path.Combine(path, $".dcs_probe_{Guid.NewGuid():N}.tmp");
+            var touchRes = RunProcessCapture("runuser", ["-u", "doccontrol", "--", "touch", probe]);
+            if (touchRes.ExitCode == 0)
+            {
+                RunProcessCapture("runuser", ["-u", "doccontrol", "--", "rm", "-f", probe]);
+                Console.ForegroundColor = ConsoleColor.Green;
+                Console.WriteLine($"[+] Запись и удаление в '{path}' от имени doccontrol: OK.");
+                Console.ResetColor();
+            }
+            else
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine($"[-] Нет прав на запись в '{path}' от имени doccontrol: {touchRes.StdErr.Trim()}");
+                Console.ResetColor();
+            }
+        }
+        return;
+    }
+
+    if (!Directory.Exists(path))
+    {
+        Console.ForegroundColor = ConsoleColor.Red;
+        Console.WriteLine($"[-] Каталог '{path}' недоступен или не существует.");
+        Console.ResetColor();
+        return;
+    }
+
+    Console.ForegroundColor = ConsoleColor.Green;
+    Console.WriteLine($"[+] Каталог '{path}' доступен на чтение.");
+    Console.ResetColor();
+
+    if (testWrite)
+    {
+        string probe = Path.Combine(path, $".dcs_probe_{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.WriteAllText(probe, "probe");
+            File.Delete(probe);
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine($"[+] Запись и удаление тестового файла: OK.");
+            Console.ResetColor();
+        }
+        catch (Exception ex)
+        {
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine($"[-] Ошибка записи: {ex.Message}");
+            Console.ResetColor();
+        }
+    }
+}
+
+static string? MountLinuxSmbShareWizard(string role, bool requireWriteTest)
+{
+    Console.ForegroundColor = ConsoleColor.Cyan;
+    Console.WriteLine($"\n─── Мастер подключения SMB/Windows-шары ({(role == "source" ? "Источник / WatchPath" : "Выход / OutputDir")}) ───");
+    Console.ResetColor();
+
+    var uidRes = RunProcessCapture("id", ["-u"]);
+    if (uidRes.ExitCode != 0 || uidRes.StdOut.Trim() != "0")
+    {
+        Console.ForegroundColor = ConsoleColor.Red;
+        Console.WriteLine("[-] Для монтирования SMB-шары и записи в /etc/fstab требуются права root.");
+        Console.WriteLine("    Перезапустите конфигуратор командой: sudo rev-dcs master conf");
+        Console.ResetColor();
+        return null;
+    }
+
+    bool hasCifs = File.Exists("/sbin/mount.cifs") || File.Exists("/usr/sbin/mount.cifs");
+    if (!hasCifs)
+    {
+        Console.ForegroundColor = ConsoleColor.Yellow;
+        Console.Write("[!] Пакет cifs-utils (mount.cifs) не установлен. Установить автоматически сейчас? (y/n) [y]: ");
+        Console.ResetColor();
+        var inst = Console.ReadLine()?.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(inst) || inst == "y" || inst == "д" || inst == "yes")
+        {
+            Console.WriteLine("Установка cifs-utils...");
+            int rc = -1;
+            if (File.Exists("/usr/bin/apt-get"))
+            {
+                RunProcessCapture("apt-get", ["update", "-qq"]);
+                rc = RunProcessCapture("apt-get", ["install", "-y", "-qq", "cifs-utils"]).ExitCode;
+            }
+            else if (File.Exists("/usr/bin/dnf"))
+            {
+                rc = RunProcessCapture("dnf", ["install", "-y", "cifs-utils"]).ExitCode;
+            }
+            else if (File.Exists("/usr/bin/yum"))
+            {
+                rc = RunProcessCapture("yum", ["install", "-y", "cifs-utils"]).ExitCode;
+            }
+
+            if (rc != 0 || (!File.Exists("/sbin/mount.cifs") && !File.Exists("/usr/sbin/mount.cifs")))
+            {
+                Console.ForegroundColor = ConsoleColor.Red;
+                Console.WriteLine("[-] Не удалось установить cifs-utils автоматически. Установите вручную: sudo apt-get install -y cifs-utils");
+                Console.ResetColor();
+                return null;
+            }
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine("[+] cifs-utils успешно установлен.");
+            Console.ResetColor();
+        }
+        else
+        {
+            return null;
+        }
+    }
+
+    Console.Write("\nАдрес SMB-шары (например, //192.168.20.10/outputdcs или \\\\SERVER\\share; 0 — отмена): ");
+    var rawShare = Console.ReadLine()?.Trim().Trim('"', '\'');
+    if (string.IsNullOrWhiteSpace(rawShare) || rawShare == "0")
+    {
+        Console.WriteLine("Отменено.");
+        return null;
+    }
+
+    string normalizedShare = rawShare.Replace('\\', '/').TrimEnd('/');
+    if (!normalizedShare.StartsWith("//", StringComparison.Ordinal))
+        normalizedShare = "//" + normalizedShare.TrimStart('/');
+
+    if (normalizedShare.Split('/', StringSplitOptions.RemoveEmptyEntries).Length < 2)
+    {
+        Console.ForegroundColor = ConsoleColor.Red;
+        Console.WriteLine($"[-] Некорректный адрес шары '{rawShare}'. Формат: //IP_ИЛИ_ИМЯ_СЕРВЕРА/ИМЯ_ШАРЫ");
+        Console.ResetColor();
+        return null;
+    }
+
+    string defaultMount = $"/srv/doccontrol/{role}";
+    Console.Write($"Локальная точка монтирования [{defaultMount}; 0 — отмена]: ");
+    var rawMount = Console.ReadLine()?.Trim().Trim('"', '\'');
+    if (rawMount == "0") { Console.WriteLine("Отменено."); return null; }
+    string mountPoint = string.IsNullOrWhiteSpace(rawMount) ? defaultMount : rawMount.TrimEnd('/');
+    if (!Path.IsPathRooted(mountPoint))
+    {
+        Console.ForegroundColor = ConsoleColor.Red;
+        Console.WriteLine($"[-] Точка монтирования должна быть абсолютным путём (например, {defaultMount}).");
+        Console.ResetColor();
+        return null;
+    }
+
+    WarnIfLinuxSandboxBlocked(mountPoint);
+
+    Console.Write("Логин SMB (оставьте пустым для гостевого доступа): ");
+    var smbUser = Console.ReadLine()?.Trim() ?? "";
+    string smbPass = "";
+    string smbDomain = "";
+    if (!string.IsNullOrEmpty(smbUser))
+    {
+        Console.Write("Пароль SMB: ");
+        smbPass = ReadSecretLine();
+        Console.Write("Домен / рабочая группа (необязательно, Enter — пропустить): ");
+        smbDomain = Console.ReadLine()?.Trim() ?? "";
+    }
+
+    try
+    {
+        Directory.CreateDirectory(mountPoint);
+        TryChownToServiceUser(mountPoint);
+
+        var optList = new List<string>();
+        if (!string.IsNullOrEmpty(smbUser))
+        {
+            Directory.CreateDirectory("/etc/doccontrol");
+            string credFile = $"/etc/doccontrol/smb-{role}.cred";
+            var credSb = new StringBuilder();
+            credSb.Append("username=").Append(smbUser).Append('\n');
+            credSb.Append("password=").Append(smbPass).Append('\n');
+            if (!string.IsNullOrWhiteSpace(smbDomain))
+                credSb.Append("domain=").Append(smbDomain).Append('\n');
+
+            File.WriteAllText(credFile, credSb.ToString(), new UTF8Encoding(false));
+            RunProcessCapture("chown", ["root:root", credFile]);
+            RunProcessCapture("chmod", ["0600", credFile]);
+            optList.Add($"credentials={credFile}");
+        }
+        else
+        {
+            optList.Add("guest");
+        }
+
+        var dcsUid = RunProcessCapture("id", ["-u", "doccontrol"]);
+        var dcsGid = RunProcessCapture("id", ["-g", "doccontrol"]);
+        if (dcsUid.ExitCode == 0 && dcsGid.ExitCode == 0)
+        {
+            optList.Add($"uid={dcsUid.StdOut.Trim()}");
+            optList.Add($"gid={dcsGid.StdOut.Trim()}");
+        }
+
+        optList.Add("dir_mode=0770");
+        optList.Add("file_mode=0660");
+        optList.Add("iocharset=utf8");
+        optList.Add("_netdev");
+        optList.Add("nofail");
+        optList.Add("x-systemd.automount");
+
+        string escapedShare = normalizedShare.Replace(" ", "\\040");
+        string escapedMount = mountPoint.Replace(" ", "\\040");
+        string fstabLine = $"{escapedShare} {escapedMount} cifs {string.Join(",", optList)} 0 0";
+
+        string fstabPath = "/etc/fstab";
+        var fstabLines = File.Exists(fstabPath)
+            ? File.ReadAllLines(fstabPath).ToList()
+            : new List<string>();
+
+        fstabLines.RemoveAll(line =>
+        {
+            var trimmed = line.Trim();
+            if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#'))
+                return false;
+            var cols = trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            return cols.Length >= 2 && string.Equals(cols[1], escapedMount, StringComparison.Ordinal);
+        });
+        fstabLines.Add(fstabLine);
+        File.WriteAllText(fstabPath, string.Join("\n", fstabLines) + "\n", new UTF8Encoding(false));
+
+        RunProcessCapture("umount", ["-l", mountPoint]);
+        RunProcessCapture("systemctl", ["daemon-reload"]);
+
+        Console.WriteLine($"\nМонтирование {normalizedShare} -> {mountPoint}...");
+        var mountRes = RunProcessCapture("mount", [mountPoint]);
+        if (mountRes.ExitCode != 0)
+        {
+            var directOpts = string.Join(",", optList.Where(o => o != "x-systemd.automount" && o != "_netdev" && o != "nofail"));
+            mountRes = RunProcessCapture("mount", ["-t", "cifs", normalizedShare, mountPoint, "-o", directOpts]);
+        }
+
+        if (mountRes.ExitCode != 0)
+        {
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine($"[-] Ошибка монтирования SMB-шары: {mountRes.StdErr.Trim()}");
+            Console.WriteLine("    Проверьте доступность сервера, имя шары, логин/пароль и наличие SMB-протокола (SMB2/SMB3).");
+            Console.ResetColor();
+            return null;
+        }
+
+        Console.ForegroundColor = ConsoleColor.Green;
+        Console.WriteLine($"[OK] Шара {normalizedShare} смонтирована в {mountPoint} и прописана в /etc/fstab!");
+        Console.ResetColor();
+
+        TestDirectoryAccessAsServiceUser(mountPoint, testWrite: requireWriteTest);
+        return mountPoint;
+    }
+    catch (Exception ex)
+    {
+        Console.ForegroundColor = ConsoleColor.Red;
+        Console.WriteLine($"[-] Ошибка настройки SMB-шары: {ex.Message}");
+        Console.ResetColor();
+        return null;
+    }
+}
+
+static void PromptLinuxServiceRestartIfApplicable()
+{
+    if (!OperatingSystem.IsLinux() || !Directory.Exists("/var/lib/doccontrol"))
+        return;
+
+    var uidRes = RunProcessCapture("id", ["-u"]);
+    if (uidRes.ExitCode != 0 || uidRes.StdOut.Trim() != "0")
+        return;
+
+    Console.Write("\nПерезапустить службы dcs-web и dcs-worker сейчас, чтобы сразу применить изменения? (y/n) [y]: ");
+    var ans = Console.ReadLine()?.Trim().ToLowerInvariant();
+    if (string.IsNullOrEmpty(ans) || ans == "y" || ans == "д" || ans == "yes")
+    {
+        var r1 = RunProcessCapture("systemctl", ["restart", "dcs-web.service", "dcs-worker.service"]);
+        if (r1.ExitCode == 0)
+        {
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine("[OK] Службы dcs-web.service и dcs-worker.service перезапущены.");
+            Console.ResetColor();
+        }
+        else
+        {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine($"[!] Не удалось перезапустить службы автоматически: {r1.StdErr.Trim()}");
+            Console.ResetColor();
+        }
+    }
+}
+
+static string ReadSecretLine()
+{
+    if (Console.IsInputRedirected)
+        return Console.ReadLine() ?? "";
+
+    var sb = new StringBuilder();
+    while (true)
+    {
+        var key = Console.ReadKey(intercept: true);
+        if (key.Key == ConsoleKey.Enter)
+        {
+            Console.WriteLine();
+            return sb.ToString();
+        }
+        if (key.Key == ConsoleKey.Backspace)
+        {
+            if (sb.Length > 0)
+            {
+                sb.Length--;
+                Console.Write("\b \b");
+            }
+        }
+        else if (!char.IsControl(key.KeyChar))
+        {
+            sb.Append(key.KeyChar);
+            Console.Write('*');
+        }
+    }
+}
+
+static (int ExitCode, string StdOut, string StdErr) RunProcessCapture(string fileName, IEnumerable<string> args, int timeoutMs = 60_000)
+{
+    try
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo(fileName)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (var a in args)
+            psi.ArgumentList.Add(a);
+
+        using var proc = System.Diagnostics.Process.Start(psi);
+        if (proc == null)
+            return (-1, "", "Process failed to start");
+
+        string stdout = proc.StandardOutput.ReadToEnd();
+        string stderr = proc.StandardError.ReadToEnd();
+        proc.WaitForExit(timeoutMs);
+        return (proc.HasExited ? proc.ExitCode : -1, stdout, stderr);
+    }
+    catch (Exception ex)
+    {
+        return (-1, "", ex.Message);
     }
 }
 
@@ -2311,14 +2972,30 @@ static void UpdateConfig(string path, Action<JsonNode> updater)
     if (!File.Exists(path)) return;
     try
     {
-        var node = JsonNode.Parse(File.ReadAllText(path));
+        string realPath = path;
+        try
+        {
+            var linkTarget = new FileInfo(path).ResolveLinkTarget(returnFinalTarget: true);
+            if (linkTarget != null && File.Exists(linkTarget.FullName))
+                realPath = linkTarget.FullName;
+        }
+        catch { }
+
+        var node = JsonNode.Parse(File.ReadAllText(realPath));
         if (node != null)
         {
             updater(node);
-            using var stream = File.Create(path);
-            using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
-            node.WriteTo(writer);
-            writer.Flush();
+            using (var stream = File.Create(realPath))
+            using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+            {
+                node.WriteTo(writer);
+                writer.Flush();
+            }
+
+            if (OperatingSystem.IsLinux() && Directory.Exists("/var/lib/doccontrol"))
+            {
+                TryChownToServiceUser(realPath);
+            }
         }
     }
     catch (Exception ex)

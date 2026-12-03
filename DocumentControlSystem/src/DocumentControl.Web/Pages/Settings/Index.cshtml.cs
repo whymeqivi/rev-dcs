@@ -205,6 +205,8 @@ public class IndexModel : PageModel
                 updatedCount++;
             }
 
+            (_config as IConfigurationRoot)?.Reload();
+
             if (_auditService != null)
             {
                 await _auditService.LogAsync(
@@ -274,6 +276,8 @@ public class IndexModel : PageModel
                 updatedCount++;
             }
 
+            (_config as IConfigurationRoot)?.Reload();
+
             if (_auditService != null)
             {
                 await _auditService.LogAsync(
@@ -337,6 +341,8 @@ public class IndexModel : PageModel
                 await System.IO.File.WriteAllTextAsync(path, updatedJson, Encoding.UTF8, ct);
                 updatedCount++;
             }
+
+            (_config as IConfigurationRoot)?.Reload();
 
             if (_auditService != null)
             {
@@ -594,6 +600,8 @@ public class IndexModel : PageModel
                 return Redirect("/settings#nodes");
             }
 
+            (_config as IConfigurationRoot)?.Reload();
+
             StartResyncResult? resyncStart = null;
             if (isEnabled && _backgroundResyncService != null)
             {
@@ -824,10 +832,27 @@ public class IndexModel : PageModel
             paths.Add(Path.Combine(repoRoot, "appsettings.json"));
         }
 
+        // Продакшн-раскладка Linux (/etc/doccontrol) и опубликованный деплой (Web + Worker рядом)
+        if (OperatingSystem.IsLinux())
+        {
+            paths.Add("/etc/doccontrol/web.appsettings.json");
+            paths.Add("/etc/doccontrol/worker.appsettings.json");
+        }
+
+        string trimmedBase = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string? parentDir = Path.GetDirectoryName(trimmedBase);
+        if (!string.IsNullOrEmpty(parentDir))
+        {
+            paths.Add(Path.Combine(parentDir, "web", "appsettings.json"));
+            paths.Add(Path.Combine(parentDir, "Web", "appsettings.json"));
+            paths.Add(Path.Combine(parentDir, "worker", "appsettings.json"));
+            paths.Add(Path.Combine(parentDir, "Worker", "appsettings.json"));
+        }
+
         paths.Add(Path.Combine(AppContext.BaseDirectory, "appsettings.json"));
         paths.Add(Path.Combine(Directory.GetCurrentDirectory(), "appsettings.json"));
 
-        return paths.Where(System.IO.File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return DeduplicateRealPaths(paths);
     }
 
     private static IReadOnlyList<string> ResolveAllNodesJsonPaths()
@@ -843,10 +868,49 @@ public class IndexModel : PageModel
             paths.Add(Path.Combine(repoRoot, "nodes.json"));
         }
 
+        if (OperatingSystem.IsLinux())
+        {
+            paths.Add("/etc/doccontrol/nodes.json");
+        }
+
+        string trimmedBase = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string? parentDir = Path.GetDirectoryName(trimmedBase);
+        if (!string.IsNullOrEmpty(parentDir))
+        {
+            paths.Add(Path.Combine(parentDir, "web", "nodes.json"));
+            paths.Add(Path.Combine(parentDir, "Web", "nodes.json"));
+            paths.Add(Path.Combine(parentDir, "worker", "nodes.json"));
+            paths.Add(Path.Combine(parentDir, "Worker", "nodes.json"));
+        }
+
         paths.Add(Path.Combine(AppContext.BaseDirectory, "nodes.json"));
         paths.Add(Path.Combine(Directory.GetCurrentDirectory(), "nodes.json"));
 
-        return paths.Where(System.IO.File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return DeduplicateRealPaths(paths);
+    }
+
+    private static List<string> DeduplicateRealPaths(IEnumerable<string> candidates)
+    {
+        var result = new List<string>();
+        var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (string candidate in candidates)
+        {
+            if (!System.IO.File.Exists(candidate))
+                continue;
+
+            string realPath = Path.GetFullPath(candidate);
+            try
+            {
+                var target = new FileInfo(realPath).ResolveLinkTarget(returnFinalTarget: true);
+                if (target != null && System.IO.File.Exists(target.FullName))
+                    realPath = target.FullName;
+            }
+            catch { }
+
+            if (seen.Add(realPath))
+                result.Add(realPath);
+        }
+        return result;
     }
 
     private static string? FindRepoRoot()
