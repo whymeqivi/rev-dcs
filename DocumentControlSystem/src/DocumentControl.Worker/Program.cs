@@ -31,13 +31,14 @@ try
             if (builder.Configuration.Sources[i] is Microsoft.Extensions.Configuration.Json.JsonConfigurationSource jsonSrc &&
                 string.Equals(jsonSrc.Path, "appsettings.json", StringComparison.OrdinalIgnoreCase))
             {
-                builder.Configuration.Sources[i] = new Microsoft.Extensions.Configuration.Json.JsonConfigurationSource
+                var etcSource = new Microsoft.Extensions.Configuration.Json.JsonConfigurationSource
                 {
-                    Path = "/etc/doccontrol/worker.appsettings.json",
+                    FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider("/etc/doccontrol"),
+                    Path = "worker.appsettings.json",
                     Optional = false,
                     ReloadOnChange = true
                 };
-                ((Microsoft.Extensions.Configuration.Json.JsonConfigurationSource)builder.Configuration.Sources[i]).ResolveFileProvider();
+                builder.Configuration.Sources[i] = etcSource;
                 break;
             }
         }
