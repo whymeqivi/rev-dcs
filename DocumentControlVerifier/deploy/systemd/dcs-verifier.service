@@ -44,6 +44,7 @@ Environment=Serilog__WriteTo__1__Args__path=/var/log/dcs-verifier/verifier-.log
 EnvironmentFile=-/etc/dcs-verifier/dcs-verifier.env
 
 # Автоматическое создание системных директорий с нужными правами
+UMask=0007
 RuntimeDirectory=dcs-verifier
 RuntimeDirectoryMode=0755
 StateDirectory=dcs-verifier

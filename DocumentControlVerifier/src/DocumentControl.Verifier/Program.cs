@@ -66,6 +66,7 @@ try
     });
 
     // Конфигурация привязки Kestrel (Unix Domain Socket, TCP IP или Dual + поддержка TLS)
+    string? activeUnixSocketPath = null;
     builder.WebHost.ConfigureKestrel((ctx, options) =>
     {
         var hosting = ctx.Configuration.GetSection("Hosting");
@@ -124,6 +125,7 @@ try
                 }
 
                 options.ListenUnixSocket(socketPath);
+                activeUnixSocketPath = socketPath;
                 Log.Information("Kestrel configured to listen on UNIX Domain Socket: {SocketPath}", socketPath);
             }
         }
@@ -215,6 +217,31 @@ try
     app.MapRazorPages();
     app.MapGet("/{id:regex(^\\d+$)}", (string id) => Results.Redirect($"/v/{id}"));
     app.MapSyncEndpoints(app.Configuration);
+
+    if (!string.IsNullOrEmpty(activeUnixSocketPath) && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
+    {
+        string sockToChmod = activeUnixSocketPath;
+        app.Lifetime.ApplicationStarted.Register(() =>
+        {
+            if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+                return;
+            try
+            {
+                if (File.Exists(sockToChmod))
+                {
+                    File.SetUnixFileMode(
+                        sockToChmod,
+                        UnixFileMode.UserRead | UnixFileMode.UserWrite |
+                        UnixFileMode.GroupRead | UnixFileMode.GroupWrite);
+                    Log.Information("UNIX Domain Socket permissions set to 0660 for group access (Nginx): {SocketPath}", sockToChmod);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Не удалось выставить права 0660 на UNIX-сокет {SocketPath}", sockToChmod);
+            }
+        });
+    }
 
     Log.Information("DocumentControl.Verifier starting successfully. DB={DbPath}", dbPath);
     await app.RunAsync();
