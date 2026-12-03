@@ -148,9 +148,9 @@ public sealed class BatchRegistrationService : IBatchRegistrationService
             }
 
             if (entry.Item.Action == BatchActionType.RegisterPackage)
-                await PreviewRegisterPackageAsync(entry.Item, entry.CleanPath!, candidatePackages, previewItems, ct);
+                PreviewRegisterPackage(entry.Item, entry.CleanPath!, candidatePackages, previewItems, ct);
             else
-                await PreviewAddVersionAsync(entry.Item, entry.CleanPath!, items, candidatePackages, previewItems, ct);
+                PreviewAddVersion(entry.Item, entry.CleanPath!, items, candidatePackages, previewItems, ct);
         }
 
         var groupKeys = previewItems.Select(i => i.GroupKey).Distinct().ToList();
@@ -225,7 +225,7 @@ public sealed class BatchRegistrationService : IBatchRegistrationService
     }
 
 
-    private async Task PreviewRegisterPackageAsync(
+    private void PreviewRegisterPackage(
         BatchRequestItem item, string cleanPath,
         IReadOnlyList<DocumentPackage> allPackages,
         List<BatchPreviewItem> results, CancellationToken ct)
@@ -343,7 +343,7 @@ public sealed class BatchRegistrationService : IBatchRegistrationService
             cleanPath));
     }
 
-    private async Task PreviewAddVersionAsync(
+    private void PreviewAddVersion(
         BatchRequestItem item, string cleanPath,
         IReadOnlyList<BatchRequestItem> allBatchItems,
         IReadOnlyList<DocumentPackage> allPackages,

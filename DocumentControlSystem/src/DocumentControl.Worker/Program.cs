@@ -22,10 +22,25 @@ try
 {
     var builder = Host.CreateApplicationBuilder(args);
 
-    // На Linux симлинки не триггерят inotify на целевом файле, поэтому подключаем реальные конфиги в /etc/doccontrol напрямую
+    // На Linux ЗАМЕНЯЕМ симлинк appsettings.json на реальный файл /etc/doccontrol/worker.appsettings.json,
+    // чтобы работал inotify hot-reload и не было склейки массивов (AllowedRoots) между двумя источниками.
     if (OperatingSystem.IsLinux() && File.Exists("/etc/doccontrol/worker.appsettings.json"))
     {
-        builder.Configuration.AddJsonFile("/etc/doccontrol/worker.appsettings.json", optional: true, reloadOnChange: true);
+        for (int i = builder.Configuration.Sources.Count - 1; i >= 0; i--)
+        {
+            if (builder.Configuration.Sources[i] is Microsoft.Extensions.Configuration.Json.JsonConfigurationSource jsonSrc &&
+                string.Equals(jsonSrc.Path, "appsettings.json", StringComparison.OrdinalIgnoreCase))
+            {
+                builder.Configuration.Sources[i] = new Microsoft.Extensions.Configuration.Json.JsonConfigurationSource
+                {
+                    Path = "/etc/doccontrol/worker.appsettings.json",
+                    Optional = false,
+                    ReloadOnChange = true
+                };
+                ((Microsoft.Extensions.Configuration.Json.JsonConfigurationSource)builder.Configuration.Sources[i]).ResolveFileProvider();
+                break;
+            }
+        }
     }
 
     // Dynamic Verifier Node Configuration

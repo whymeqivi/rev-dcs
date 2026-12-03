@@ -29,11 +29,26 @@ try
     builder.Host.UseWindowsService(options =>
         options.ServiceName = "DocControl.Web");
 
-    // На Linux симлинки /opt/doccontrol/web/appsettings.json -> /etc/doccontrol/web.appsettings.json
-    // не триггерят inotify при изменении целевого файла, поэтому подключаем реальный файл в /etc/doccontrol напрямую
+    // На Linux симлинк /opt/doccontrol/web/appsettings.json -> /etc/doccontrol/web.appsettings.json
+    // не триггерит inotify на целевом файле, а добавление второго источника поверх симлинка вызывает
+    // склейку массивов (AllowedRoots) по индексам. Поэтому ЗАМЕНЯЕМ источник appsettings.json на реальный файл.
     if (OperatingSystem.IsLinux() && File.Exists("/etc/doccontrol/web.appsettings.json"))
     {
-        builder.Configuration.AddJsonFile("/etc/doccontrol/web.appsettings.json", optional: true, reloadOnChange: true);
+        for (int i = builder.Configuration.Sources.Count - 1; i >= 0; i--)
+        {
+            if (builder.Configuration.Sources[i] is Microsoft.Extensions.Configuration.Json.JsonConfigurationSource jsonSrc &&
+                string.Equals(jsonSrc.Path, "appsettings.json", StringComparison.OrdinalIgnoreCase))
+            {
+                builder.Configuration.Sources[i] = new Microsoft.Extensions.Configuration.Json.JsonConfigurationSource
+                {
+                    Path = "/etc/doccontrol/web.appsettings.json",
+                    Optional = false,
+                    ReloadOnChange = true
+                };
+                ((Microsoft.Extensions.Configuration.Json.JsonConfigurationSource)builder.Configuration.Sources[i]).ResolveFileProvider();
+                break;
+            }
+        }
     }
 
     // Dynamic Verifier Node Configuration

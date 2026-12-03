@@ -9,21 +9,27 @@ using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Wraps FileSystemWatcher with asynchronous non-blocking connection, auto-recovery,
-/// and a sliding quiet-window (debounce) ensuring files are completely transferred and quiet before surfacing.
+/// Linux SMB/CIFS/NFS snapshot polling fallback (since Linux inotify does not receive remote CIFS/NFS events),
+/// live IOptionsMonitor reload, and a sliding quiet-window (debounce) ensuring files are completely transferred before surfacing.
 /// </summary>
 public sealed class FileSystemMonitorService : IFileSystemMonitorService
 {
-    private readonly string _watchPath;
-    private readonly string _outputRoot;
-    private readonly int _quietPeriodSeconds;
+    private string _watchPath;
+    private string _outputRoot;
+    private int _quietPeriodSeconds;
     private readonly ChangeTrackingService _tracker;
     private readonly ILogger<FileSystemMonitorService> _logger;
+    private readonly IDisposable? _monitorOptionsSub;
+    private readonly IDisposable? _storageOptionsSub;
 
     private static readonly StringComparison PathComparison =
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    private readonly ConcurrentDictionary<string, PendingFileSettling> _pendingFiles =
-        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private static readonly StringComparer PathComparer =
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private readonly ConcurrentDictionary<string, PendingFileSettling> _pendingFiles = new(PathComparer);
+    private readonly ConcurrentDictionary<string, DateTime> _recentEvents = new(PathComparer);
 
     private sealed class PendingFileSettling
     {
@@ -40,21 +46,59 @@ public sealed class FileSystemMonitorService : IFileSystemMonitorService
     }
 
     private FileSystemWatcher? _watcher;
+    private CancellationTokenSource? _pollCts;
+    private HashSet<string> _knownDirs = new(PathComparer);
+    private Dictionary<string, (long Length, DateTime LastWriteUtc)> _knownFiles = new(PathComparer);
+    private bool _snapshotInitialized;
     private bool _isDisposed;
     private bool _isRecovering;
     private readonly object _lock = new();
 
     public FileSystemMonitorService(
-        IOptions<FileMonitorOptions> options,
-        IOptions<StorageOptions> storageOptions,
+        IOptionsMonitor<FileMonitorOptions> options,
+        IOptionsMonitor<StorageOptions> storageOptions,
         ChangeTrackingService tracker,
         ILogger<FileSystemMonitorService> logger)
     {
-        _watchPath = options.Value.WatchPath;
-        _outputRoot = storageOptions.Value.OutputRoot?.Trim() ?? string.Empty;
-        _quietPeriodSeconds = options.Value.QuietPeriodSeconds > 0 ? options.Value.QuietPeriodSeconds : 3;
+        var mon = options.CurrentValue;
+        _watchPath = mon.WatchPath?.Trim() ?? string.Empty;
+        _outputRoot = storageOptions.CurrentValue.OutputRoot?.Trim() ?? string.Empty;
+        _quietPeriodSeconds = mon.QuietPeriodSeconds > 0 ? mon.QuietPeriodSeconds : 3;
         _tracker = tracker;
         _logger = logger;
+
+        _monitorOptionsSub = options.OnChange(OnMonitorOptionsChanged);
+        _storageOptionsSub = storageOptions.OnChange(s =>
+        {
+            lock (_lock)
+            {
+                _outputRoot = s.OutputRoot?.Trim() ?? string.Empty;
+            }
+        });
+    }
+
+    private void OnMonitorOptionsChanged(FileMonitorOptions updated)
+    {
+        if (_isDisposed) return;
+
+        string newWatch = updated.WatchPath?.Trim() ?? string.Empty;
+        int newQuiet = updated.QuietPeriodSeconds > 0 ? updated.QuietPeriodSeconds : 3;
+        bool watchChanged;
+
+        lock (_lock)
+        {
+            _quietPeriodSeconds = newQuiet;
+            watchChanged = !string.Equals(_watchPath, newWatch, PathComparison);
+            if (!watchChanged) return;
+            _watchPath = newWatch;
+        }
+
+        _logger.LogInformation("WatchPath изменён в конфигурации на '{WatchPath}'. Перезапуск файлового мониторинга на лету...", newWatch);
+        Stop();
+        if (!string.IsNullOrWhiteSpace(newWatch))
+        {
+            Start();
+        }
     }
 
     public bool IsRunning { get; private set; }
@@ -88,25 +132,27 @@ public sealed class FileSystemMonitorService : IFileSystemMonitorService
 
         // Offload connectivity probe to background task so application startup never hangs
         // on unreachable network UNC paths (which block for 25-45 seconds in Windows SMB).
-        _ = Task.Run(async () => await TryConnectOrRecoverAsync());
+        _ = Task.Run(TryConnectOrRecover);
     }
 
     public void Stop()
     {
         lock (_lock)
         {
+            StopLinuxPollerLocked();
             if (_watcher is not null)
             {
-                _watcher.EnableRaisingEvents = false;
+                try { _watcher.EnableRaisingEvents = false; } catch { }
             }
             IsRunning = false;
+            _isRecovering = false;
             ConnectionStatus = StorageConnectionStatus.Stopped;
         }
 
         NotifyStatusChanged(StorageConnectionStatus.Stopped, null);
     }
 
-    private async Task TryConnectOrRecoverAsync()
+    private void TryConnectOrRecover()
     {
         try
         {
@@ -153,11 +199,235 @@ public sealed class FileSystemMonitorService : IFileSystemMonitorService
             EnableRaisingEvents = true
         };
 
-        _watcher.Created += (_, e) => Raise("Created", e.FullPath, null);
-        _watcher.Changed += (_, e) => Raise("Changed", e.FullPath, null);
-        _watcher.Deleted += (_, e) => Raise("Deleted", e.FullPath, null);
-        _watcher.Renamed += (_, e) => Raise("Renamed", e.FullPath, e.OldFullPath);
+        _watcher.Created += (_, e) => OnWatcherFsEvent("Created", e.FullPath, null);
+        _watcher.Changed += (_, e) => OnWatcherFsEvent("Changed", e.FullPath, null);
+        _watcher.Deleted += (_, e) => OnWatcherFsEvent("Deleted", e.FullPath, null);
+        _watcher.Renamed += (_, e) => OnWatcherFsEvent("Renamed", e.FullPath, e.OldFullPath);
         _watcher.Error += OnWatcherError;
+
+        // На Linux inotify не получает удалённые события от сетевых SMB/CIFS/NFS-шар —
+        // запускаем лёгкий фоновый поллинг снимка каталога (каждые 3 сек) в дополнение к inotify.
+        if (OperatingSystem.IsLinux())
+        {
+            StartLinuxPollerLocked();
+        }
+    }
+
+    private void OnWatcherFsEvent(string type, string path, string? oldPath)
+    {
+        MarkRecentEvent(type, path);
+        Raise(type, path, oldPath);
+    }
+
+    private void MarkRecentEvent(string type, string path)
+    {
+        var now = DateTime.UtcNow;
+        _recentEvents[$"{type}|{path}"] = now;
+        if (_recentEvents.Count > 2048)
+        {
+            var cutoff = now.AddSeconds(-30);
+            foreach (var kv in _recentEvents)
+            {
+                if (kv.Value < cutoff)
+                    _recentEvents.TryRemove(kv.Key, out _);
+            }
+        }
+    }
+
+    private bool WasRecentlyReported(string type, string path)
+    {
+        if (_recentEvents.TryGetValue($"{type}|{path}", out var seenUtc))
+        {
+            return (DateTime.UtcNow - seenUtc) < TimeSpan.FromSeconds(10);
+        }
+        return false;
+    }
+
+    private void StopLinuxPollerLocked()
+    {
+        if (_pollCts is not null)
+        {
+            try { _pollCts.Cancel(); _pollCts.Dispose(); } catch { }
+            _pollCts = null;
+        }
+        _snapshotInitialized = false;
+        _knownDirs.Clear();
+        _knownFiles.Clear();
+    }
+
+    private void StartLinuxPollerLocked()
+    {
+        StopLinuxPollerLocked();
+        var cts = new CancellationTokenSource();
+        _pollCts = cts;
+        string watchSnapshotPath = _watchPath;
+
+        _ = Task.Run(() => RunLinuxPollingLoopAsync(watchSnapshotPath, cts.Token));
+    }
+
+    private async Task RunLinuxPollingLoopAsync(string watchPath, CancellationToken ct)
+    {
+        try
+        {
+            // Первичный снимок существующих файлов и папок (не генерирует ложных событий при старте)
+            var (initDirs, initFiles) = ScanDirectorySnapshot(watchPath);
+            lock (_lock)
+            {
+                _knownDirs = initDirs;
+                _knownFiles = initFiles;
+                _snapshotInitialized = true;
+            }
+            _logger.LogInformation("Linux SMB/CIFS поллинг мониторинга активен ({Dirs} папок, {Files} файлов в снимке): {WatchPath}",
+                initDirs.Count, initFiles.Count, watchPath);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Не удалось снять первичный снимок каталога мониторинга: {WatchPath}", watchPath);
+        }
+
+        while (!ct.IsCancellationRequested && !_isDisposed)
+        {
+            try { await Task.Delay(3_000, ct); }
+            catch (OperationCanceledException) { return; }
+
+            if (ct.IsCancellationRequested || _isDisposed) return;
+
+            try
+            {
+                if (!Directory.Exists(watchPath))
+                {
+                    _logger.LogWarning("Каталог мониторинга стал недоступен при проверке поллингом: {WatchPath}", watchPath);
+                    OnConnectionFailed("Сетевой путь недоступен или шара отмонтирована.");
+                    StartRecovery();
+                    return;
+                }
+
+                var (currDirs, currFiles) = ScanDirectorySnapshot(watchPath);
+
+                List<string> createdDirs = [];
+                List<string> deletedDirs = [];
+                List<(string Type, string Path)> fileEvents = [];
+
+                lock (_lock)
+                {
+                    if (!_snapshotInitialized)
+                    {
+                        _knownDirs = currDirs;
+                        _knownFiles = currFiles;
+                        _snapshotInitialized = true;
+                        continue;
+                    }
+
+                    foreach (var d in currDirs)
+                    {
+                        if (!_knownDirs.Contains(d))
+                            createdDirs.Add(d);
+                    }
+                    foreach (var d in _knownDirs)
+                    {
+                        if (!currDirs.Contains(d))
+                            deletedDirs.Add(d);
+                    }
+
+                    foreach (var (fPath, meta) in currFiles)
+                    {
+                        if (!_knownFiles.TryGetValue(fPath, out var prev))
+                        {
+                            fileEvents.Add(("Created", fPath));
+                        }
+                        else if (prev.Length != meta.Length || prev.LastWriteUtc != meta.LastWriteUtc)
+                        {
+                            fileEvents.Add(("Changed", fPath));
+                        }
+                    }
+                    foreach (var fPath in _knownFiles.Keys)
+                    {
+                        if (!currFiles.ContainsKey(fPath))
+                            fileEvents.Add(("Deleted", fPath));
+                    }
+
+                    _knownDirs = currDirs;
+                    _knownFiles = currFiles;
+                }
+
+                foreach (var d in createdDirs)
+                {
+                    if (!WasRecentlyReported("Created", d))
+                    {
+                        MarkRecentEvent("Created", d);
+                        Raise("Created", d, null);
+                    }
+                }
+                foreach (var d in deletedDirs)
+                {
+                    if (!WasRecentlyReported("Deleted", d))
+                    {
+                        MarkRecentEvent("Deleted", d);
+                        Raise("Deleted", d, null);
+                    }
+                }
+                foreach (var (type, fPath) in fileEvents)
+                {
+                    if (!WasRecentlyReported(type, fPath))
+                    {
+                        MarkRecentEvent(type, fPath);
+                        Raise(type, fPath, null);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug(ex, "Ошибка итерации Linux-поллинга для {WatchPath}", watchPath);
+            }
+        }
+    }
+
+    private (HashSet<string> Dirs, Dictionary<string, (long Length, DateTime LastWriteUtc)> Files) ScanDirectorySnapshot(string rootPath)
+    {
+        var dirs = new HashSet<string>(PathComparer);
+        var files = new Dictionary<string, (long Length, DateTime LastWriteUtc)>(PathComparer);
+
+        var enumOpts = new EnumerationOptions
+        {
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = false,
+            AttributesToSkip = FileAttributes.ReparsePoint
+        };
+
+        var stack = new Stack<string>();
+        stack.Push(rootPath);
+
+        while (stack.Count > 0)
+        {
+            string current = stack.Pop();
+            IEnumerable<string> subDirs;
+            try { subDirs = Directory.EnumerateDirectories(current, "*", enumOpts); }
+            catch { continue; }
+
+            foreach (var sub in subDirs)
+            {
+                if (ShouldIgnore(sub)) continue;
+                dirs.Add(sub);
+                stack.Push(sub);
+            }
+
+            IEnumerable<string> subFiles;
+            try { subFiles = Directory.EnumerateFiles(current, "*", enumOpts); }
+            catch { continue; }
+
+            foreach (var f in subFiles)
+            {
+                if (ShouldIgnore(f)) continue;
+                try
+                {
+                    var fi = new FileInfo(f);
+                    files[f] = (fi.Length, fi.LastWriteTimeUtc);
+                }
+                catch { }
+            }
+        }
+
+        return (dirs, files);
     }
 
     private void Raise(string type, string path, string? oldPath)
@@ -346,6 +616,7 @@ public sealed class FileSystemMonitorService : IFileSystemMonitorService
         if (fileName.Equals("manifest.json", StringComparison.OrdinalIgnoreCase) ||
             fileName.StartsWith("~") ||
             fileName.StartsWith(".test_") ||
+            fileName.StartsWith(".dcs_probe_") ||
             fileName.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) ||
             fileName.Equals("thumbs.db", StringComparison.OrdinalIgnoreCase) ||
             fileName.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase))
@@ -368,6 +639,7 @@ public sealed class FileSystemMonitorService : IFileSystemMonitorService
     {
         lock (_lock)
         {
+            StopLinuxPollerLocked();
             if (_watcher is not null)
             {
                 try { _watcher.EnableRaisingEvents = false; } catch { /* ignore */ }
@@ -451,6 +723,9 @@ public sealed class FileSystemMonitorService : IFileSystemMonitorService
     {
         if (_isDisposed) return;
         _isDisposed = true;
+
+        _monitorOptionsSub?.Dispose();
+        _storageOptionsSub?.Dispose();
 
         foreach (var kvp in _pendingFiles)
         {
