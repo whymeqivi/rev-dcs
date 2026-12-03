@@ -304,6 +304,36 @@ public sealed class FileSystemMonitorService : IFileSystemMonitorService
 
                 var (currDirs, currFiles) = ScanDirectorySnapshot(watchPath);
 
+                // Защита от ложного массового удаления при кратковременном отвале SMB/CIFS-шары:
+                // если на диске внезапно стало 0 папок и 0 файлов, хотя раньше были объекты —
+                // перепроверяем через 1.5 сек и не генерируем фальшивые Deleted-события при сбое монтирования.
+                bool hadEntries;
+                lock (_lock)
+                {
+                    hadEntries = _snapshotInitialized && (_knownDirs.Count > 0 || _knownFiles.Count > 0);
+                }
+                if (hadEntries && currDirs.Count == 0 && currFiles.Count == 0)
+                {
+                    try { await Task.Delay(1_500, ct); }
+                    catch (OperationCanceledException) { return; }
+
+                    if (!Directory.Exists(watchPath))
+                    {
+                        OnConnectionFailed("Сетевой путь недоступен или шара отмонтирована.");
+                        StartRecovery();
+                        return;
+                    }
+
+                    (currDirs, currFiles) = ScanDirectorySnapshot(watchPath);
+                    if (currDirs.Count == 0 && currFiles.Count == 0 && IsLinuxMountPointUnmounted(watchPath))
+                    {
+                        _logger.LogWarning("Точка монтирования {WatchPath} отмонтирована — пропускаем diff и запускаем восстановление.", watchPath);
+                        OnConnectionFailed("Сетевая шара временно отмонтирована.");
+                        StartRecovery();
+                        return;
+                    }
+                }
+
                 List<string> createdDirs = [];
                 List<string> deletedDirs = [];
                 List<(string Type, string Path)> fileEvents = [];
@@ -375,10 +405,45 @@ public sealed class FileSystemMonitorService : IFileSystemMonitorService
                     }
                 }
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
+            {
+                _logger.LogWarning(ex, "Сбой чтения каталога мониторинга (сеть/SMB): {WatchPath}. Переход в режим восстановления.", watchPath);
+                OnConnectionFailed($"Сбой доступа к сетевой папке: {ex.Message}");
+                StartRecovery();
+                return;
+            }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogDebug(ex, "Ошибка итерации Linux-поллинга для {WatchPath}", watchPath);
             }
+        }
+    }
+
+    private static bool IsLinuxMountPointUnmounted(string path)
+    {
+        if (!OperatingSystem.IsLinux()) return false;
+        try
+        {
+            if (!File.Exists("/etc/fstab") || !File.Exists("/proc/mounts")) return false;
+            string norm = path.TrimEnd('/');
+            bool configuredInFstab = File.ReadLines("/etc/fstab")
+                .Where(l => !string.IsNullOrWhiteSpace(l) && !l.TrimStart().StartsWith('#'))
+                .Select(l => l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                .Any(cols => cols.Length >= 2 && string.Equals(cols[1].Replace("\\040", " ").TrimEnd('/'), norm, StringComparison.Ordinal));
+
+            if (!configuredInFstab) return false;
+
+            bool currentlyMounted = File.ReadLines("/proc/mounts")
+                .Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                .Any(cols => cols.Length >= 3 &&
+                             !string.Equals(cols[2], "autofs", StringComparison.Ordinal) &&
+                             string.Equals(cols[1].Replace("\\040", " ").TrimEnd('/'), norm, StringComparison.Ordinal));
+
+            return !currentlyMounted;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -400,9 +465,11 @@ public sealed class FileSystemMonitorService : IFileSystemMonitorService
         while (stack.Count > 0)
         {
             string current = stack.Pop();
+            bool isRoot = string.Equals(current, rootPath, PathComparison);
+
             IEnumerable<string> subDirs;
-            try { subDirs = Directory.EnumerateDirectories(current, "*", enumOpts); }
-            catch { continue; }
+            try { subDirs = Directory.EnumerateDirectories(current, "*", enumOpts).ToList(); }
+            catch when (!isRoot) { continue; }
 
             foreach (var sub in subDirs)
             {
@@ -412,8 +479,8 @@ public sealed class FileSystemMonitorService : IFileSystemMonitorService
             }
 
             IEnumerable<string> subFiles;
-            try { subFiles = Directory.EnumerateFiles(current, "*", enumOpts); }
-            catch { continue; }
+            try { subFiles = Directory.EnumerateFiles(current, "*", enumOpts).ToList(); }
+            catch when (!isRoot) { continue; }
 
             foreach (var f in subFiles)
             {
@@ -444,6 +511,7 @@ public sealed class FileSystemMonitorService : IFileSystemMonitorService
                 pending.Cancel();
             }
             _tracker.OnFileChanged("Deleted", path, oldPath);
+            FileDetected?.Invoke(new FileChangeEvent("Deleted", path, oldPath, DateTimeOffset.UtcNow));
             return;
         }
 
@@ -457,6 +525,7 @@ public sealed class FileSystemMonitorService : IFileSystemMonitorService
             if (Directory.Exists(path))
             {
                 _tracker.OnFileChanged("Renamed", path, oldPath);
+                FileDetected?.Invoke(new FileChangeEvent("Renamed", path, oldPath, DateTimeOffset.UtcNow));
                 return;
             }
 
@@ -468,6 +537,7 @@ public sealed class FileSystemMonitorService : IFileSystemMonitorService
         if (Directory.Exists(path))
         {
             _tracker.OnFileChanged(type, path, oldPath);
+            FileDetected?.Invoke(new FileChangeEvent(type, path, oldPath, DateTimeOffset.UtcNow));
             return;
         }
 

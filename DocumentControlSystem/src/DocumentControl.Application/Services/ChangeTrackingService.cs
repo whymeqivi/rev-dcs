@@ -1,21 +1,34 @@
 namespace DocumentControl.Application.Services;
 using System.Collections.Concurrent;
+using System.Text;
+using System.Text.Json;
+using DocumentControl.Application.Common;
 using DocumentControl.Application.Interfaces;
 using DocumentControl.Application.Options;
 using Microsoft.Extensions.Options;
 
 /// <summary>
-/// Thread-safe in-memory ring buffer for file system change events.
+/// Thread-safe ring buffer for file system change events with lightweight JSON persistence
+/// so monitoring history survives service restarts and temporary network/SMB reconnects.
 /// Singleton lifetime.
 /// </summary>
 public sealed class ChangeTrackingService : IChangeTrackingService
 {
     private readonly ConcurrentQueue<FileChangeEvent> _buffer = new();
+    private readonly object _persistLock = new();
+    private readonly string? _persistFilePath;
     private volatile int _maxSize;
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = false
+    };
 
     public ChangeTrackingService(IOptions<FileMonitorOptions> options)
     {
-        _maxSize = options.Value.BufferSize;
+        _maxSize = options.Value.BufferSize > 0 ? options.Value.BufferSize : 100;
+        _persistFilePath = ResolvePersistPath();
+        LoadPersistedEvents();
     }
 
     /// <summary>Called by IFileSystemMonitor when a change is detected.</summary>
@@ -23,6 +36,7 @@ public sealed class ChangeTrackingService : IChangeTrackingService
     {
         _buffer.Enqueue(new FileChangeEvent(changeType, fullPath, oldFullPath, DateTimeOffset.UtcNow));
         TrimBuffer();
+        PersistEventsSafe();
     }
 
     public IReadOnlyList<FileChangeEvent> GetRecentChanges()
@@ -33,11 +47,74 @@ public sealed class ChangeTrackingService : IChangeTrackingService
         if (newSize <= 0) return;
         _maxSize = newSize;
         TrimBuffer();
+        PersistEventsSafe();
     }
 
     private void TrimBuffer()
     {
         while (_buffer.Count > _maxSize)
             _buffer.TryDequeue(out _);
+    }
+
+    private static string? ResolvePersistPath()
+    {
+        try
+        {
+            string baseRoot = AppPathResolver.GetSharedBaseRoot();
+            string dataDir = Path.Combine(baseRoot, "data");
+            if (!Directory.Exists(dataDir))
+                Directory.CreateDirectory(dataDir);
+            return Path.Combine(dataDir, "monitor_events.json");
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void LoadPersistedEvents()
+    {
+        if (string.IsNullOrEmpty(_persistFilePath) || !File.Exists(_persistFilePath))
+            return;
+
+        try
+        {
+            string json = File.ReadAllText(_persistFilePath, Encoding.UTF8);
+            var items = JsonSerializer.Deserialize<List<FileChangeEvent>>(json, JsonOptions);
+            if (items is null || items.Count == 0)
+                return;
+
+            foreach (var item in items.OrderBy(i => i.DetectedAt))
+            {
+                _buffer.Enqueue(item);
+            }
+            TrimBuffer();
+        }
+        catch
+        {
+            // Ignore corrupted/partial state file on startup
+        }
+    }
+
+    private void PersistEventsSafe()
+    {
+        if (string.IsNullOrEmpty(_persistFilePath))
+            return;
+
+        try
+        {
+            var snapshot = _buffer.ToArray();
+            string json = JsonSerializer.Serialize(snapshot, JsonOptions);
+            lock (_persistLock)
+            {
+                string tmp = _persistFilePath + ".tmp";
+                File.WriteAllText(tmp, json, new UTF8Encoding(false));
+                File.Move(tmp, _persistFilePath, overwrite: true);
+            }
+        }
+        catch
+        {
+            // Non-critical: in-memory buffer continues working even if disk is temporarily read-only
+        }
     }
 }
