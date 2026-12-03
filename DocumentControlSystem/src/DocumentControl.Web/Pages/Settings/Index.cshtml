@@ -1,0 +1,1094 @@
+@page "/settings"
+@model DocumentControl.Web.Pages.Settings.IndexModel
+@using DocumentControl.Application.Options
+@using DocumentControl.Domain.Enums
+@using System.Globalization
+@{
+    ViewData["Title"] = "Настройки системы";
+    ViewData["ActivePage"] = "Settings";
+}
+
+@if (!string.IsNullOrEmpty(Model.StatusMessage))
+{
+    <div class="alert alert-success mb-4" style="display:flex;align-items:center;gap:8px">
+        <svg class="ui-icon ui-icon-md"><use href="#icon-check-circle"/></svg>
+        <span>@Model.StatusMessage</span>
+    </div>
+}
+@if (!string.IsNullOrEmpty(Model.ErrorMessage))
+{
+    <div class="alert alert-danger mb-4" style="display:flex;align-items:center;gap:8px">
+        <svg class="ui-icon ui-icon-md"><use href="#icon-alert-triangle"/></svg>
+        <span>@Model.ErrorMessage</span>
+    </div>
+}
+
+<!-- ═══ НАВИГАЦИЯ ПО РАЗДЕЛАМ НАСТРОЕК (ВКЛАДКИ) ═════════════════════════════ -->
+<div class="settings-tabs" id="settingsTabs">
+    <button type="button" class="settings-tab-btn active" data-tab="stamp">
+        <svg class="ui-icon ui-icon-sm"><use href="#icon-qr"/></svg> QR-штамп
+    </button>
+    <button type="button" class="settings-tab-btn" data-tab="nodes">
+        <svg class="ui-icon ui-icon-sm"><use href="#icon-server"/></svg> Узлы верификации
+    </button>
+    @if (Model.IsAdmin)
+    {
+        <button type="button" class="settings-tab-btn" data-tab="users">
+            <svg class="ui-icon ui-icon-sm"><use href="#icon-users"/></svg> Пользователи
+        </button>
+        <button type="button" class="settings-tab-btn" data-tab="backups">
+            <svg class="ui-icon ui-icon-sm"><use href="#icon-save"/></svg> Резервное копирование
+        </button>
+    }
+    <button type="button" class="settings-tab-btn" data-tab="system">
+        <svg class="ui-icon ui-icon-sm"><use href="#icon-settings"/></svg> Система и воркер
+    </button>
+</div>
+
+<!-- ═════════════════════════════════════════════════════════════════════════ -->
+<!-- ВКЛАДКА 1: ПАРАМЕТРЫ QR-ШТАМПА И ОФОРМЛЕНИЯ                           -->
+<!-- ═════════════════════════════════════════════════════════════════════════ -->
+<div class="settings-tab-pane active" id="pane-stamp">
+    @if (Model.IsAdmin)
+    {
+        <div class="card mb-4">
+            <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+                <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                    <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-qr"/></svg> Оформление и параметры нанесения QR-штампа
+                </div>
+                <span class="badge badge-blue">Мгновенное применение (Web & Worker)</span>
+            </div>
+
+            <form method="post" asp-page-handler="SaveStamp">
+                @Html.AntiForgeryToken()
+
+                <div class="grid-2" style="gap:24px">
+                    <!-- Левая колонка: Внешний вид и плашка -->
+                    <div>
+                        <div class="settings-section-card">
+                            <div class="settings-section-title">
+                                <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-sliders"/></svg> Внешний вид и плашка организации
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">Тип центральной плашки</label>
+                                <select name="badgeType" class="form-control">
+                                    <option value="@QrBadgeType.TextAndId" selected="@(Model.Stamp.BadgeType == QrBadgeType.TextAndId)">Текст организации и номер (DCS / 000008)</option>
+                                    <option value="@QrBadgeType.TextOnly" selected="@(Model.Stamp.BadgeType == QrBadgeType.TextOnly)">Только текст организации</option>
+                                    <option value="@QrBadgeType.IdOnly" selected="@(Model.Stamp.BadgeType == QrBadgeType.IdOnly)">Только номер версии (#000008)</option>
+                                    <option value="@QrBadgeType.None" selected="@(Model.Stamp.BadgeType == QrBadgeType.None)">Без центральной плашки (чистый QR-код)</option>
+                                </select>
+                                <div class="settings-field-hint">Определяет графический логотип в центре штрихкода.</div>
+                            </div>
+
+                            <div class="form-group" style="margin-top:14px">
+                                <label class="form-label">Текст организации на плашке</label>
+                                <input type="text" name="badgeText" class="form-control" maxlength="20" value="@Model.Stamp.BadgeText" placeholder="Например: DCS" />
+                                <div class="settings-field-hint">Короткая аббревиатура организации (до 20 символов).</div>
+                            </div>
+
+                            <div class="form-group" style="margin-top:14px">
+                                <label class="form-label">Уровень коррекции ошибок</label>
+                                <select name="eccLevel" class="form-control">
+                                    <option value="H" selected="@(Model.Stamp.EccLevel == "H")">H — Высокая (30%, рекомендуется при использовании плашки)</option>
+                                    <option value="Q" selected="@(Model.Stamp.EccLevel == "Q")">Q — Повышенная (25%)</option>
+                                    <option value="M" selected="@(Model.Stamp.EccLevel == "M")">M — Средняя (15%)</option>
+                                    <option value="L" selected="@(Model.Stamp.EccLevel == "L")">L — Базовая (7%)</option>
+                                </select>
+                                <div class="settings-field-hint">Позволяет камере считывать QR-код даже при загрязнении или перекрытии логотипом.</div>
+                            </div>
+                        </div>
+
+                        <div class="settings-section-card">
+                            <div class="settings-section-title">
+                                <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-link"/></svg> Ссылка онлайн-верификации (URL)
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">Базовый адрес узла верификации</label>
+                                <input type="text" name="verificationBaseUrl" class="form-control" value="@Model.Stamp.VerificationBaseUrl" placeholder="https://verify.company.local" />
+                                <div class="settings-field-hint">
+                                    При указании адреса (например, <code>https://verify.company.local</code>) при сканировании камерой смартфона откроется страница карточки чертежа (<code>/v/000008</code>).
+                                    Если поле оставить пустым, QR-код будет содержать только локальный номер чертежа.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Правая колонка: Геометрия, поиск штампа и страницы -->
+                    <div>
+                        <div class="settings-section-card">
+                            <div class="settings-section-title">
+                                <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-sliders"/></svg> Размеры и позиционирование на чертеже
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label">Режим поиска штампа</label>
+                                <select name="positioningMode" class="form-control">
+                                    <option value="@StampPositioningMode.SmartDetect" selected="@(Model.Stamp.PositioningMode == StampPositioningMode.SmartDetect)">SmartDetect — Умный поиск основной надписи по ГОСТ 2.104</option>
+                                    <option value="@StampPositioningMode.GostDefault" selected="@(Model.Stamp.PositioningMode == StampPositioningMode.GostDefault)">GostDefault — Геометрический отступ от правого нижнего угла</option>
+                                    <option value="@StampPositioningMode.Manual" selected="@(Model.Stamp.PositioningMode == StampPositioningMode.Manual)">Manual — Фиксированные координаты</option>
+                                </select>
+                                <div class="settings-field-hint">SmartDetect автоматически сканирует рамку и штамп, предотвращая перекрытие линий чертежа.</div>
+                            </div>
+
+                            <div class="grid-2" style="gap:12px;margin-top:14px">
+                                <div class="form-group">
+                                    <label class="form-label">Основной размер QR (мм)</label>
+                                    <input type="number" step="0.5" min="8" max="50" name="maxQrSizeMm" class="form-control" value="@Model.Stamp.MaxQrSizeMm.ToString(CultureInfo.InvariantCulture)" />
+                                    <div class="settings-field-hint">По умолчанию: 21 мм.</div>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Минимальный размер (мм)</label>
+                                    <input type="number" step="0.5" min="8" max="50" name="minQrSizeMm" class="form-control" value="@Model.Stamp.MinQrSizeMm.ToString(CultureInfo.InvariantCulture)" />
+                                    <div class="settings-field-hint">Допустимое сжатие в плотном чертеже.</div>
+                                </div>
+                            </div>
+
+                            <div class="form-group" style="margin-top:14px">
+                                <label class="form-label">Тонкая подстройка смещения X / Y (мм)</label>
+                                <div style="display:flex;gap:10px">
+                                    <div style="flex:1">
+                                        <input type="number" step="0.5" name="offsetXMm" class="form-control" value="@Model.Stamp.OffsetXMm.ToString(CultureInfo.InvariantCulture)" placeholder="X смещение" />
+                                        <div class="settings-field-hint">По горизонтали (X)</div>
+                                    </div>
+                                    <div style="flex:1">
+                                        <input type="number" step="0.5" name="offsetYMm" class="form-control" value="@Model.Stamp.OffsetYMm.ToString(CultureInfo.InvariantCulture)" placeholder="Y смещение" />
+                                        <div class="settings-field-hint">По вертикали (Y)</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="form-group" style="margin-top:14px">
+                                <label class="form-label">Координаты для ручного режима А4 (pt)</label>
+                                <div style="display:flex;gap:10px">
+                                    <div style="flex:1">
+                                        <input type="number" step="0.5" name="manualA4X" class="form-control" value="@Model.Stamp.ManualA4X.ToString(CultureInfo.InvariantCulture)" />
+                                        <div class="settings-field-hint">X координата</div>
+                                    </div>
+                                    <div style="flex:1">
+                                        <input type="number" step="0.5" name="manualA4Y" class="form-control" value="@Model.Stamp.ManualA4Y.ToString(CultureInfo.InvariantCulture)" />
+                                        <div class="settings-field-hint">Y координата</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="settings-section-card">
+                            <div class="settings-section-title">
+                                <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-version"/></svg> Страницы нанесения
+                            </div>
+
+                            <div class="grid-2" style="gap:12px">
+                                <div class="form-group">
+                                    <label class="form-label">Выбор страниц</label>
+                                    <select name="targetPages" class="form-control">
+                                        <option value="@StampTargetPages.All" selected="@(Model.Stamp.TargetPages == StampTargetPages.All)">Все страницы документа</option>
+                                        <option value="@StampTargetPages.FirstOnly" selected="@(Model.Stamp.TargetPages == StampTargetPages.FirstOnly)">Только первая страница</option>
+                                        <option value="@StampTargetPages.WithoutFirst" selected="@(Model.Stamp.TargetPages == StampTargetPages.WithoutFirst)">Все страницы кроме титульной</option>
+                                        <option value="@StampTargetPages.Range" selected="@(Model.Stamp.TargetPages == StampTargetPages.Range)">Выборочный диапазон</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Диапазон страниц</label>
+                                    <input type="text" name="pageRange" class="form-control" value="@Model.Stamp.PageRange" placeholder="1-All, 2-5" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="margin-top:20px;display:flex;justify-content:flex-end">
+                    <button type="submit" class="btn btn-primary" style="padding:10px 24px;font-size:14px">
+                        <svg class="ui-icon ui-icon-sm"><use href="#icon-save"/></svg> Сохранить параметры QR-штампа
+                    </button>
+                </div>
+            </form>
+        </div>
+    }
+    else
+    {
+        <!-- Read-Only карточка для Редактора (Инженера ПТО) -->
+        <div class="card mb-4">
+            <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+                <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                    <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-qr"/></svg> Текущие параметры нанесения QR-штампа
+                </div>
+                <span class="badge badge-gray">Режим просмотра (Редактор)</span>
+            </div>
+
+            <div class="grid-2" style="gap:20px">
+                <div class="settings-section-card">
+                    <div class="settings-section-title"><svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-sliders"/></svg> Оформление и плашка</div>
+                    <div class="form-group">
+                        <label class="form-label">Тип и текст плашки</label>
+                        <div class="fw-bold"><code>@Model.Stamp.BadgeType</code> — «@Model.Stamp.BadgeText»</div>
+                    </div>
+                    <div class="form-group" style="margin-top:12px">
+                        <label class="form-label">Коррекция ошибок</label>
+                        <div class="fw-bold"><code>Уровень @Model.Stamp.EccLevel</code></div>
+                    </div>
+                    <div class="form-group" style="margin-top:12px">
+                        <label class="form-label">Ссылка онлайн-верификации</label>
+                        <div class="fw-bold">
+                            @if (string.IsNullOrWhiteSpace(Model.Stamp.VerificationBaseUrl))
+                            {
+                                <span class="text-muted">Не задана (QR содержит только номер чертежа)</span>
+                            }
+                            else
+                            {
+                                <code class="path-text">@Model.Stamp.VerificationBaseUrl</code>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <div class="settings-section-card">
+                    <div class="settings-section-title"><svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-sliders"/></svg> Геометрия и страницы</div>
+                    <div class="form-group">
+                        <label class="form-label">Режим поиска штампа</label>
+                        <div class="fw-bold"><code>@Model.Stamp.PositioningMode</code></div>
+                    </div>
+                    <div class="form-group" style="margin-top:12px">
+                        <label class="form-label">Размеры QR-кода</label>
+                        <div class="fw-bold">Основной: @Model.Stamp.MaxQrSizeMm мм / Мин: @Model.Stamp.MinQrSizeMm мм</div>
+                    </div>
+                    <div class="form-group" style="margin-top:12px">
+                        <label class="form-label">Страницы нанесения</label>
+                        <div class="fw-bold"><code>@Model.Stamp.TargetPages</code> (@Model.Stamp.PageRange)</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<!-- ═════════════════════════════════════════════════════════════════════════ -->
+<!-- ВКЛАДКА 2: УЗЛЫ ВЕРИФИКАЦИИ (EDGE NODES)                               -->
+<!-- ═════════════════════════════════════════════════════════════════════════ -->
+<div class="settings-tab-pane" id="pane-nodes">
+    <div class="card mb-4">
+        <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+            <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-server"/></svg> Узлы верификатора (Edge Nodes)
+            </div>
+            <span class="badge badge-blue">nodes.json</span>
+        </div>
+
+        <div class="alert alert-info" style="margin-bottom:16px;display:flex;align-items:flex-start;gap:8px">
+            <svg class="ui-icon ui-icon-md ui-icon-blue" style="margin-top:2px"><use href="#icon-info"/></svg>
+            <div>
+                Узлы верификатора размещаются в изолированном сетевом контуре (DMZ или стройплощадка) и обслуживают QR-проверку чертежей строителями и технадзором.
+                При отключении узла отправка очередей синхронизации и фоновые обновления на него немедленно приостанавливаются.
+            </div>
+        </div>
+
+        @if (!Model.Nodes.Any())
+        {
+            <div class="text-muted text-sm">Нет сконфигурированных узлов в <code>nodes.json</code>. Добавьте узел через Консольный Конфигуратор (раздел 7).</div>
+        }
+        else
+        {
+            <div class="table-wrapper">
+                <table class="dc-table">
+                    <thead>
+                        <tr>
+                            <th>Идентификатор</th>
+                            <th>Название узла</th>
+                            <th>Сетевой адрес (BaseUrl)</th>
+                            <th>Статус синхронизации</th>
+                            <th>Управление</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var node in Model.Nodes)
+                        {
+                            Model.ResyncStatuses.TryGetValue(node.Id, out var resync);
+                            bool isResyncVisible = resync is not null && (resync.IsRunning || resync.IsCompleted || !string.IsNullOrEmpty(resync.LastError));
+                            double resyncPercent = resync?.Percent ?? 0;
+                            int resyncProcessed = resync?.ProcessedCount ?? 0;
+                            int resyncTotal = resync?.TotalCount ?? 0;
+                            string resyncStateText = resync is null ? string.Empty
+                                : resync.IsRunning ? $"Синхронизация: {resyncPercent:F1}% ({resyncProcessed} / {resyncTotal})"
+                                : !string.IsNullOrEmpty(resync.LastError) ? $"Ошибка синхронизации: {resync.LastError}"
+                                : resync.IsCompleted ? $"Синхронизация завершена: 100.0% ({resyncProcessed} / {resyncTotal})"
+                                : string.Empty;
+                            string barColor = resync is not null && !string.IsNullOrEmpty(resync.LastError)
+                                ? "var(--accent-red)"
+                                : resync is not null && resync.IsCompleted
+                                    ? "var(--accent-green)"
+                                    : "var(--accent-blue)";
+
+                            <tr data-resync-node-id="@node.Id">
+                                <td><code>@node.Id</code></td>
+                                <td class="fw-bold">@node.Name</td>
+                                <td><code>@node.BaseUrl</code></td>
+                                <td>
+                                    @if (node.IsEnabled)
+                                    {
+                                        <span class="badge badge-green" style="display:inline-flex;align-items:center;gap:6px"><span class="status-dot status-dot-green"></span> Активен (Sync ON)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-gray" style="display:inline-flex;align-items:center;gap:6px"><span class="status-dot status-dot-muted"></span> Отключён (Sync OFF)</span>
+                                    }
+                                    <div class="resync-progress-box" data-resync-box="@node.Id" style="margin-top:8px;@(isResyncVisible ? "" : "display:none;")">
+                                        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:4px">
+                                            <span data-resync-label="@node.Id" class="text-muted">@resyncStateText</span>
+                                            <span data-resync-pct="@node.Id" class="fw-bold">@($"{resyncPercent:F1}%")</span>
+                                        </div>
+                                        <div style="width:100%;height:6px;background:var(--border-color);border-radius:3px;overflow:hidden">
+                                            <div data-resync-bar="@node.Id" style="height:100%;width:@($"{resyncPercent.ToString(System.Globalization.CultureInfo.InvariantCulture)}%");background:@barColor;transition:width 0.3s ease"></div>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    @if (Model.IsAdmin)
+                                    {
+                                        <div style="display:flex;gap:8px;flex-wrap:wrap">
+                                            <form method="post" asp-page-handler="ToggleNode" style="display:inline;margin:0">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="nodeId" value="@node.Id" />
+                                                <input type="hidden" name="isEnabled" value="@((!node.IsEnabled).ToString().ToLowerInvariant())" />
+                                                <button type="submit" class="btn btn-sm @(node.IsEnabled ? "btn-ghost" : "btn-success")">
+                                                    @(node.IsEnabled ? "⏸️ Приостановить sync" : "▶️ Возобновить sync")
+                                                </button>
+                                            </form>
+                                            <form method="post" asp-page-handler="FullResyncNode" style="display:inline;margin:0">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="nodeId" value="@node.Id" />
+                                                <button type="submit" class="btn btn-sm btn-primary" data-resync-btn="@node.Id" @(resync?.IsRunning == true ? "disabled" : "") title="Принудительно отправить все версии чертежей на узел">
+                                                    @(resync?.IsRunning == true ? "Синхронизация..." : "Полная синхронизация (Full Resync)")
+                                                </button>
+                                            </form>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted text-sm">Управление доступно Администратору</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@if (Model.IsAdmin)
+{
+    <!-- ═════════════════════════════════════════════════════════════════════ -->
+    <!-- ВКЛАДКА 3: ПОЛЬЗОВАТЕЛИ И РОЛИ (RBAC)                                 -->
+    <!-- ═════════════════════════════════════════════════════════════════════ -->
+    <div class="settings-tab-pane" id="pane-users">
+        <div class="card mb-4">
+            <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+                <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                    <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-users"/></svg> Управление пользователями и правами доступа (RBAC)
+                </div>
+                <span class="badge badge-red">Только Администратор</span>
+            </div>
+
+            <!-- Добавление пользователя -->
+            <form method="post" asp-page-handler="CreateUser" class="settings-section-card" style="margin-bottom:20px">
+                @Html.AntiForgeryToken()
+                <div class="settings-section-title"><svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-plus"/></svg> Добавить нового пользователя</div>
+                <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+                    <div style="flex:1;min-width:160px">
+                        <label class="form-label">Логин</label>
+                        <input type="text" name="newUsername" class="form-control" placeholder="ivanov_ii" required />
+                    </div>
+                    <div style="flex:1.5;min-width:200px">
+                        <label class="form-label">Отображаемое имя (ФИО, должность)</label>
+                        <input type="text" name="newDisplayName" class="form-control" placeholder="Иванов И.И. (ПТО)" required />
+                    </div>
+                    <div style="flex:1;min-width:160px">
+                        <label class="form-label">Пароль (мин. 6 симв.)</label>
+                        <input type="password" name="newPassword" class="form-control" placeholder="••••••••" required />
+                    </div>
+                    <div style="flex:1;min-width:180px">
+                        <label class="form-label">Роль в системе</label>
+                        <select name="newRole" class="form-control">
+                            <option value="@SystemRole.Guest">Гость (Просмотр)</option>
+                            <option value="@SystemRole.Editor" selected>Редактор</option>
+                            <option value="@SystemRole.Administrator">Администратор ЦУ</option>
+                        </select>
+                    </div>
+                    <div>
+                        <button type="submit" class="btn btn-primary" style="padding:10px 20px">Создать пользователя</button>
+                    </div>
+                </div>
+            </form>
+
+            <!-- Список пользователей -->
+            <div class="table-wrapper">
+                <table class="dc-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Логин</th>
+                            <th>Имя пользователя</th>
+                            <th>Роль</th>
+                            <th>Статус</th>
+                            <th>Последний вход</th>
+                            <th>Действия</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var u in Model.Users)
+                        {
+                            bool isOwnerRow = Model.PrimaryAdminId.HasValue && u.Id == Model.PrimaryAdminId.Value;
+                            bool isCallerOwner = Model.IsPrimaryAdmin;
+                            <tr>
+                                <td>#@u.Id</td>
+                                <td>
+                                    <code>@u.Username</code>
+                                    @if (isOwnerRow)
+                                    {
+                                        <span class="badge badge-blue" style="margin-left:6px" title="Главный администратор (Владелец системы)">Владелец</span>
+                                    }
+                                </td>
+                                <td class="fw-bold">@u.DisplayName</td>
+                                <td>
+                                    @if (isOwnerRow)
+                                    {
+                                        <span class="badge badge-gray" title="@(isCallerOwner ? "Владельца системы нельзя понизить в роли" : "Изменение доступно только Владельцу")">Администратор</span>
+                                    }
+                                    else
+                                    {
+                                        <form method="post" asp-page-handler="ChangeUserRole" style="display:flex;gap:6px;align-items:center;margin:0">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="userId" value="@u.Id" />
+                                            <select name="role" class="form-control form-control-sm" style="width:auto">
+                                                <option value="@SystemRole.Guest" selected="@(u.Role == SystemRole.Guest)">Гость</option>
+                                                <option value="@SystemRole.Editor" selected="@(u.Role == SystemRole.Editor)">Редактор</option>
+                                                <option value="@SystemRole.Administrator" selected="@(u.Role == SystemRole.Administrator)">Администратор</option>
+                                            </select>
+                                            <button type="submit" class="btn btn-sm btn-ghost" title="Применить роль"><svg class="ui-icon ui-icon-sm"><use href="#icon-save"/></svg></button>
+                                        </form>
+                                    }
+                                </td>
+                                <td>
+                                    @if (u.IsActive)
+                                    {
+                                        <span class="badge badge-green">Активен</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-red">Заблокирован</span>
+                                    }
+                                </td>
+                                <td class="text-muted text-sm">
+                                    @(u.LastLoginAt.HasValue ? u.LastLoginAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "—")
+                                </td>
+                                <td>
+                                    @if (isOwnerRow && !isCallerOwner)
+                                    {
+                                        <span class="text-muted text-sm" title="Изменение доступно только Владельцу">Изменение доступно только Владельцу</span>
+                                    }
+                                    else
+                                    {
+                                        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                                            <form method="post" asp-page-handler="ResetUserPassword" style="display:flex;gap:4px;margin:0">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="userId" value="@u.Id" />
+                                                <input type="password" name="newPassword" class="form-control form-control-sm" style="width:130px" placeholder="Новый пароль" required />
+                                                <button type="submit" class="btn btn-sm btn-ghost" title="Сменить пароль"><svg class="ui-icon ui-icon-sm"><use href="#icon-key"/></svg> Сброс</button>
+                                            </form>
+                                            @if (!isOwnerRow)
+                                            {
+                                                <form method="post" asp-page-handler="ToggleUserActive" style="display:inline;margin:0">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="userId" value="@u.Id" />
+                                                    <input type="hidden" name="isActive" value="@((!u.IsActive).ToString().ToLowerInvariant())" />
+                                                    <button type="submit" class="btn btn-sm @(u.IsActive ? "btn-danger" : "btn-success")">
+                                                        <svg class="ui-icon ui-icon-sm"><use href="#@(u.IsActive ? "icon-lock" : "icon-unlock")"/></svg> @(u.IsActive ? "Блок" : "Разблок")
+                                                    </button>
+                                                </form>
+                                                <form method="post" asp-page-handler="DeleteUser" style="display:inline;margin:0" onsubmit="return confirm('Удалить пользователя @u.Username?');">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="userId" value="@u.Id" />
+                                                    <button type="submit" class="btn btn-sm btn-danger" title="Удалить пользователя">
+                                                        <svg class="ui-icon ui-icon-sm"><use href="#icon-trash"/></svg>
+                                                    </button>
+                                                </form>
+                                            }
+                                        </div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═════════════════════════════════════════════════════════════════════ -->
+    <!-- ВКЛАДКА 4: РЕЗЕРВНОЕ КОПИРОВАНИЕ                                      -->
+    <!-- ═════════════════════════════════════════════════════════════════════ -->
+    <div class="settings-tab-pane" id="pane-backups">
+        <div class="card mb-4">
+            <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+                <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                    <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-save"/></svg> Резервное копирование базы данных и настроек
+                </div>
+                <span class="badge badge-green">Hot Online Backup (WAL)</span>
+            </div>
+
+            <div class="settings-section-card" style="margin-bottom:20px">
+                <div class="settings-section-title"><svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-package"/></svg> Создать резервную копию</div>
+                <div class="text-muted text-sm" style="margin-bottom:12px">
+                    Каталог хранения архивов: <code class="path-text">@Model.BackupDirectory</code>.
+                    Резервная копия создается мгновенно без остановки работы системы. Включает базу SQLite, манифест и все конфигурации (без приватного ключа).
+                </div>
+
+                <form method="post" asp-page-handler="CreateBackup" data-owner-confirm="Создание резервной копии базы данных и настроек" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="ownerPassword" value="" />
+                    <input type="text" name="label" class="form-control" style="max-width:380px" maxlength="150" placeholder="Комментарий к резервной копии (например: перед обновлением)" />
+                    <button type="submit" class="btn btn-primary"><svg class="ui-icon ui-icon-sm"><use href="#icon-save"/></svg> Создать резервную копию</button>
+                </form>
+            </div>
+
+            @if (!Model.Backups.Any())
+            {
+                <div class="text-muted text-sm">Архивы резервных копий пока не созданы.</div>
+            }
+            else
+            {
+                <div class="table-wrapper">
+                    <table class="dc-table">
+                        <thead>
+                            <tr>
+                                <th>Файл архива</th>
+                                <th>Дата создания</th>
+                                <th>Размер</th>
+                                <th>Комплектов / Версий</th>
+                                <th>Комментарий</th>
+                                <th>Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var b in Model.Backups)
+                            {
+                                <tr>
+                                    <td><code>@b.FileName</code></td>
+                                    <td class="text-sm">@b.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
+                                    <td class="text-sm">@($"{b.SizeBytes / 1024.0:F1} КБ")</td>
+                                    <td class="text-sm">@b.PackagesCount / @b.VersionsCount</td>
+                                    <td class="text-muted text-sm">@(b.Label ?? "—")</td>
+                                    <td>
+                                        <div style="display:flex;gap:6px;flex-wrap:wrap">
+                                            <form method="post" asp-page-handler="DownloadBackup" data-owner-confirm="Скачивание архива @b.FileName" style="display:inline;margin:0">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="fileName" value="@b.FileName" />
+                                                <input type="hidden" name="ownerPassword" value="" />
+                                                <button type="submit" class="btn btn-sm btn-ghost" title="Скачать ZIP-архив">
+                                                    <svg class="ui-icon ui-icon-sm"><use href="#icon-download"/></svg> Скачать (.zip)
+                                                </button>
+                                            </form>
+                                            <form method="post" asp-page-handler="RestoreSettings" data-owner-confirm="Восстановление конфигурационных файлов из архива @b.FileName" style="display:inline;margin:0">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="fileName" value="@b.FileName" />
+                                                <input type="hidden" name="ownerPassword" value="" />
+                                                <button type="submit" class="btn btn-sm btn-warning" title="Восстановить настройки из копии">
+                                                    <svg class="ui-icon ui-icon-sm"><use href="#icon-refresh"/></svg> Восстановить конфиг
+                                                </button>
+                                            </form>
+                                            <form method="post" asp-page-handler="DeleteBackup" data-owner-confirm="Удаление архива резервной копии @b.FileName" style="display:inline;margin:0">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="fileName" value="@b.FileName" />
+                                                <input type="hidden" name="ownerPassword" value="" />
+                                                <button type="submit" class="btn btn-sm btn-danger" title="Удалить архив">
+                                                    <svg class="ui-icon ui-icon-sm"><use href="#icon-trash"/></svg>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+<!-- ═════════════════════════════════════════════════════════════════════════ -->
+<!-- ВКЛАДКА 5: СИСТЕМА, ПАРАМЕТРЫ ВОРКЕРА И ХОСТ                              -->
+<!-- ═════════════════════════════════════════════════════════════════════════ -->
+<div class="settings-tab-pane" id="pane-system">
+    @if (Model.IsAdmin)
+    {
+        <div class="card mb-4">
+            <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+                <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                    <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-settings"/></svg> Параметры службы обработки (Воркер) и Логирование
+                </div>
+                <span class="badge badge-blue">Настройки производительности</span>
+            </div>
+
+            <form method="post" asp-page-handler="SaveWorker">
+                @Html.AntiForgeryToken()
+
+                <div class="grid-2" style="gap:24px">
+                    <div class="settings-section-card">
+                        <div class="settings-section-title"><svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-clock"/></svg> Очередь и очистка ошибок</div>
+
+                        <div class="form-group">
+                            <label class="form-label">Интервал опроса очереди (мс)</label>
+                            <input type="number" min="250" max="60000" name="pollingIntervalMs" class="form-control" value="@Model.Worker.PollingIntervalMs" />
+                            <div class="settings-field-hint">Частота проверки появления новых версий (рекомендуется: 1000 мс).</div>
+                        </div>
+
+                        <div class="form-group" style="margin-top:14px">
+                            <label class="form-label">Срок хранения записей об ошибках (часы)</label>
+                            <input type="number" min="1" max="720" name="errorTtlHours" class="form-control" value="@Model.Worker.ErrorTtlHours" />
+                            <div class="settings-field-hint">Время до автоматической очистки завершенных сбоев (по умолчанию: 24 ч).</div>
+                        </div>
+
+                        <div class="form-group" style="margin-top:14px">
+                            <label class="form-label">Уровень детализации логов</label>
+                            <select name="logLevel" class="form-control">
+                                <option value="Information" selected="@(Model.DefaultLogLevel == "Information")">Information — Штатный рабочий режим</option>
+                                <option value="Debug" selected="@(Model.DefaultLogLevel == "Debug")">Debug — Подробный журнал отладки</option>
+                                <option value="Warning" selected="@(Model.DefaultLogLevel == "Warning")">Warning — Только предупреждения и ошибки</option>
+                                <option value="Error" selected="@(Model.DefaultLogLevel == "Error")">Error — Только критические сбои</option>
+                            </select>
+                            <div class="settings-field-hint">Управляет объемом журналов в консоли и файлах <code>logs/</code>.</div>
+                        </div>
+                    </div>
+
+                    <div class="settings-section-card">
+                        <div class="settings-section-title"><svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-package"/></svg> Ограничения размера файлов</div>
+
+                        <div class="form-group">
+                            <label class="form-label">Максимальный размер комплекта (МБ)</label>
+                            <input type="number" min="0" max="10000" name="maxPackageSizeMb" class="form-control" value="@Model.Worker.MaxPackageSizeMb" />
+                            <div class="settings-field-hint">0 — без ограничения размера (по умолчанию: 100 МБ).</div>
+                        </div>
+
+                        <div class="form-group" style="margin-top:14px">
+                            <label class="form-label">Максимальный размер версии (МБ)</label>
+                            <input type="number" min="0" max="10000" name="maxVersionSizeMb" class="form-control" value="@Model.Worker.MaxVersionSizeMb" />
+                            <div class="settings-field-hint">0 — без ограничения размера (по умолчанию: 100 МБ).</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="margin-top:20px;display:flex;justify-content:flex-end">
+                    <button type="submit" class="btn btn-primary" style="padding:10px 24px;font-size:14px">
+                        <svg class="ui-icon ui-icon-sm"><use href="#icon-save"/></svg> Сохранить параметры воркера
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Журнал аудита действий пользователей (user_actions.log) -->
+        <div class="card mb-4">
+            <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+                <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                    <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-shield"/></svg> Журнал действий пользователей (user_actions.log)
+                </div>
+                <div style="display:flex;gap:8px;align-items:center">
+                    <span class="badge @(Model.UserActionsLog.IsEnabled ? "badge-green" : "badge-gray")">
+                        @(Model.UserActionsLog.IsEnabled ? "Журнал включён" : "Журнал отключён")
+                    </span>
+                    <a href="/audit" class="btn btn-sm btn-ghost" title="Перейти к просмотру журнала действий">
+                        <svg class="ui-icon ui-icon-sm"><use href="#icon-clipboard"/></svg> Открыть журнал
+                    </a>
+                </div>
+            </div>
+
+            <form method="post" asp-page-handler="SaveAuditSettings">
+                @Html.AntiForgeryToken()
+
+                <div class="grid-2" style="gap:24px">
+                    <div class="settings-section-card">
+                        <div class="settings-section-title"><svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-edit"/></svg> Управление фиксацией событий</div>
+
+                        <div class="form-group" style="margin-top:8px">
+                            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:600">
+                                <input type="checkbox" name="isEnabled" value="true" @(Model.UserActionsLog.IsEnabled ? "checked" : "") style="width:18px;height:18px" />
+                                <span>Включить запись действий пользователей в отдельный лог</span>
+                            </label>
+                            <div class="settings-field-hint" style="margin-left:28px">
+                                При включении все входы/выходы, отзывы чертежей, создание пользователей и изменения настроек пишутся в <code>logs/user_actions.log</code>.
+                            </div>
+                        </div>
+
+                        <div class="form-group" style="margin-top:16px">
+                            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:600">
+                                <input type="checkbox" name="logAdminActions" value="true" @(Model.UserActionsLog.LogAdminActions ? "checked" : "") style="width:18px;height:18px" />
+                                <span>Логировать действия пользователей с ролью Администратор</span>
+                            </label>
+                            <div class="settings-field-hint" style="margin-left:28px">
+                                Если флаг снят, действия администраторов исключаются из журнала (пишутся только действия инженеров ПТО и гостей).
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="settings-section-card">
+                        <div class="settings-section-title"><svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-refresh"/></svg> Настройки ротации и очистки архивов</div>
+
+                        <div class="form-group">
+                            <label class="form-label">Интервал ротации лог-файла</label>
+                            <select name="rollingInterval" class="form-control">
+                                <option value="Day" selected="@(Model.UserActionsLog.RollingInterval == "Day")">Ежедневно (Day) — новый файл каждые сутки</option>
+                                <option value="Hour" selected="@(Model.UserActionsLog.RollingInterval == "Hour")">Ежечасно (Hour) — новый файл каждый час</option>
+                                <option value="Month" selected="@(Model.UserActionsLog.RollingInterval == "Month")">Ежемесячно (Month) — новый файл раз в месяц</option>
+                                <option value="None" selected="@(Model.UserActionsLog.RollingInterval == "None")">Без ротации по времени</option>
+                            </select>
+                            <div class="settings-field-hint">Архивные копии именуются вида <code>user_actions-ГГГГММДД-ЧЧММСС.log</code>.</div>
+                        </div>
+
+                        <div class="grid-2" style="gap:12px;margin-top:14px">
+                            <div class="form-group">
+                                <label class="form-label">Хранить архивов (файлов)</label>
+                                <input type="number" min="1" max="365" name="retainedFileCountLimit" class="form-control" value="@Model.UserActionsLog.RetainedFileCountLimit" />
+                                <div class="settings-field-hint">Старые архивы очищаются автоматически.</div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label">Лимит размера файла (МБ)</label>
+                                <input type="number" min="0" max="1000" name="fileSizeLimitMb" class="form-control" value="@Model.UserActionsLog.FileSizeLimitMb" />
+                                <div class="settings-field-hint">0 — без ограничения (по умолч.: 50 МБ).</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="margin-top:20px;display:flex;justify-content:flex-end">
+                    <button type="submit" class="btn btn-primary" style="padding:10px 24px;font-size:14px">
+                        <svg class="ui-icon ui-icon-sm"><use href="#icon-save"/></svg> Сохранить параметры журнала аудита
+                    </button>
+                </div>
+            </form>
+        </div>
+    }
+    else
+    {
+        <!-- Информация о журнале аудита для роли Editor -->
+        <div class="card mb-4">
+            <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+                <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                    <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-shield"/></svg> Журнал действий пользователей (user_actions.log)
+                </div>
+                <div style="display:flex;gap:8px;align-items:center">
+                    <span class="badge @(Model.UserActionsLog.IsEnabled ? "badge-green" : "badge-gray")">
+                        @(Model.UserActionsLog.IsEnabled ? "Журнал включён" : "Журнал отключён")
+                    </span>
+                    <a href="/audit" class="btn btn-sm btn-ghost" title="Перейти к просмотру журнала действий">
+                        <svg class="ui-icon ui-icon-sm"><use href="#icon-clipboard"/></svg> Открыть журнал
+                    </a>
+                </div>
+            </div>
+            <div class="text-muted text-sm" style="padding:16px 20px">
+                Ведение отдельного журнала действий пользователей: <strong>@(Model.UserActionsLog.IsEnabled ? "Активно" : "Отключено")</strong>.
+                Логирование действий Администратора: <strong>@(Model.UserActionsLog.LogAdminActions ? "Включено" : "Отключено")</strong>.
+                Ротация: <code>@Model.UserActionsLog.RollingInterval</code> (лимит хранения: @Model.UserActionsLog.RetainedFileCountLimit файлов).
+                Изменение параметров аудита доступно только пользователям с ролью Администратор.
+            </div>
+        </div>
+    }
+
+    <!-- Сведения об инфраструктуре и безопасности хоста (Read-Only) -->
+    <div class="grid-2 mb-4">
+        <div class="card">
+            <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+                <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                    <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-shield"/></svg> Сеть и безопасность хоста (AppSec)
+                </div>
+                <span class="badge badge-yellow">Изменяется в Конфигураторе</span>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">Сетевой адрес привязки веб-панели (Urls)</label>
+                <code class="path-text">@Model.ConfiguredUrls</code>
+            </div>
+
+            <div class="form-group" style="margin-top:14px">
+                <label class="form-label">Белый список доверенных корневых путей (AllowedRoots)</label>
+                @if (Model.Security.AllowedRoots.Length == 0)
+                {
+                    <div class="alert alert-danger" style="margin-bottom:8px;display:flex;align-items:center;gap:8px">
+                        <svg class="ui-icon ui-icon-md"><use href="#icon-alert-triangle"/></svg> Белый список путей пуст! Регистрация директорий заблокирована.
+                    </div>
+                }
+                else
+                {
+                    <div class="version-list">
+                        @foreach (var root in Model.Security.AllowedRoots)
+                        {
+                            <div class="version-item">
+                                <span class="version-id">ROOT</span>
+                                <span class="version-name"><code class="path-text">@root</code></span>
+                                <span class="badge badge-green">Разрешён</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="form-group" style="margin-top:14px">
+                <label class="form-label">Приватный мастер-ключ Ed25519</label>
+                <code class="path-text">@Model.PrivateKeyPath</code>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+                <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                    <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-folder"/></svg> Хранилище и база данных
+                </div>
+                <span class="badge badge-yellow">Изменяется в Конфигураторе</span>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">Папка-источник (WatchPath)</label>
+                @if (string.IsNullOrWhiteSpace(Model.EffectiveSourceRoot))
+                {
+                    <div class="text-muted text-sm">Не задана</div>
+                }
+                else
+                {
+                    <code class="path-text">@Model.EffectiveSourceRoot</code>
+                }
+            </div>
+
+            <div class="form-group" style="margin-top:14px">
+                <label class="form-label">Папка готовой документации (OutputRoot)</label>
+                @if (string.IsNullOrWhiteSpace(Model.Storage?.OutputRoot))
+                {
+                    <div class="text-muted text-sm">
+                        <span class="badge badge-yellow">Локальный режим</span> Ревизии сохраняются в <code>_output</code> внутри комплекта
+                    </div>
+                }
+                else
+                {
+                    <code class="path-text">@Model.Storage.OutputRoot</code>
+                }
+            </div>
+
+            <div class="form-group" style="margin-top:14px">
+                <label class="form-label">Файл базы данных SQLite</label>
+                <code class="path-text">@Model.DatabasePath</code>
+            </div>
+
+            <div class="d-flex gap-4" style="margin-top:18px">
+                <div>
+                    <div class="stat-label">Комплектов в БД</div>
+                    <div class="stat-value blue" style="font-size:20px">@Model.PackagesCount</div>
+                </div>
+                <div>
+                    <div class="stat-label">Версий в БД</div>
+                    <div class="stat-value green" style="font-size:20px">@Model.VersionsCount</div>
+                </div>
+                <div>
+                    <div class="stat-label">Имя хоста ЦУ</div>
+                    <div class="fw-bold" style="margin-top:4px">@Model.MachineName</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (Model.IsAdmin)
+{
+    <!-- Модальное окно подтверждения пароля Владельца -->
+    <div id="ownerPasswordModal" style="display:none;position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,0.6);align-items:center;justify-content:center;padding:16px">
+        <div class="card" style="max-width:440px;width:100%;margin:0;box-shadow:0 16px 40px rgba(0,0,0,0.45)">
+            <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+                <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                    <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-lock"/></svg> Подтверждение пароля Владельца
+                </div>
+                <button type="button" id="ownerModalCloseBtn" class="btn btn-sm btn-ghost" aria-label="Закрыть" style="padding:4px 8px">×</button>
+            </div>
+            <form id="ownerPasswordModalForm" style="margin:0">
+                <div class="text-muted text-sm" id="ownerModalActionDesc" style="margin-bottom:14px">
+                    Для выполнения операции с резервными копиями требуется пароль Владельца (главного администратора).
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="ownerModalPasswordInput">Пароль Владельца</label>
+                    <input type="password" id="ownerModalPasswordInput" class="form-control" placeholder="Введите пароль Владельца" autocomplete="current-password" required />
+                </div>
+                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px">
+                    <button type="button" id="ownerModalCancelBtn" class="btn btn-ghost">Отмена</button>
+                    <button type="submit" class="btn btn-primary">Подтвердить</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@section Scripts {
+<script>
+    (function () {
+        const tabButtons = document.querySelectorAll('.settings-tab-btn');
+        const tabPanes = document.querySelectorAll('.settings-tab-pane');
+
+        function switchTab(tabId) {
+            tabButtons.forEach(btn => {
+                const isActive = btn.getAttribute('data-tab') === tabId;
+                btn.classList.toggle('active', isActive);
+            });
+
+            tabPanes.forEach(pane => {
+                const isActive = pane.id === 'pane-' + tabId;
+                pane.classList.toggle('active', isActive);
+            });
+
+            try {
+                history.replaceState(null, '', '#' + tabId);
+            } catch (e) {
+                location.hash = tabId;
+            }
+        }
+
+        tabButtons.forEach(btn => {
+            btn.addEventListener('click', function () {
+                const tabId = this.getAttribute('data-tab');
+                switchTab(tabId);
+            });
+        });
+
+        // Восстановление активного таба из URL hash при загрузке
+        let initialTab = 'stamp';
+        const hash = window.location.hash ? window.location.hash.substring(1) : '';
+        if (hash && document.getElementById('pane-' + hash)) {
+            initialTab = hash;
+        }
+
+        switchTab(initialTab);
+
+        function applyResyncStatus(status) {
+            if (!status || !status.nodeId) return;
+            const id = status.nodeId;
+            const box = document.querySelector(`[data-resync-box="${CSS.escape(id)}"]`);
+            const label = document.querySelector(`[data-resync-label="${CSS.escape(id)}"]`);
+            const pctEl = document.querySelector(`[data-resync-pct="${CSS.escape(id)}"]`);
+            const bar = document.querySelector(`[data-resync-bar="${CSS.escape(id)}"]`);
+            const btn = document.querySelector(`[data-resync-btn="${CSS.escape(id)}"]`);
+
+            if (!box || !label || !pctEl || !bar) return;
+
+            const pct = typeof status.percent === 'number' ? status.percent : 0;
+            const processed = status.processedCount || 0;
+            const total = status.totalCount || 0;
+
+            box.style.display = 'block';
+            pctEl.textContent = pct.toFixed(1) + '%';
+            bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
+
+            if (status.isRunning) {
+                label.textContent = `Синхронизация: ${pct.toFixed(1)}% (${processed} / ${total})`;
+                bar.style.background = 'var(--accent-blue)';
+                if (btn) {
+                    btn.disabled = true;
+                    btn.textContent = 'Синхронизация...';
+                }
+            } else if (status.lastError) {
+                label.textContent = `Ошибка синхронизации: ${status.lastError}`;
+                bar.style.background = 'var(--accent-red)';
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = 'Полная синхронизация (Full Resync)';
+                }
+            } else if (status.isCompleted) {
+                label.textContent = `Синхронизация завершена: 100.0% (${processed} / ${total})`;
+                bar.style.background = 'var(--accent-green)';
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = 'Полная синхронизация (Full Resync)';
+                }
+            }
+        }
+
+        if (typeof connection !== 'undefined' && connection) {
+            connection.on('resyncProgress', applyResyncStatus);
+        }
+
+        async function fetchResyncStatuses() {
+            try {
+                const resp = await fetch('/settings?handler=ResyncStatus', { headers: { 'Accept': 'application/json' } });
+                if (!resp.ok) return;
+                const list = await resp.json();
+                if (Array.isArray(list)) {
+                    list.forEach(applyResyncStatus);
+                }
+            } catch (e) {
+                // Ignore transient network errors during polling
+            }
+        }
+
+        fetchResyncStatuses();
+        setInterval(fetchResyncStatuses, 10000);
+
+        // Модальное окно подтверждения пароля Владельца для операций с резервными копиями
+        const ownerModal = document.getElementById('ownerPasswordModal');
+        const ownerModalForm = document.getElementById('ownerPasswordModalForm');
+        const ownerModalInput = document.getElementById('ownerModalPasswordInput');
+        const ownerModalDesc = document.getElementById('ownerModalActionDesc');
+        const ownerModalCloseBtn = document.getElementById('ownerModalCloseBtn');
+        const ownerModalCancelBtn = document.getElementById('ownerModalCancelBtn');
+        let pendingOwnerForm = null;
+
+        function closeOwnerModal() {
+            if (!ownerModal) return;
+            ownerModal.style.display = 'none';
+            if (ownerModalInput) ownerModalInput.value = '';
+            pendingOwnerForm = null;
+        }
+
+        if (ownerModal && ownerModalForm && ownerModalInput) {
+            document.querySelectorAll('form[data-owner-confirm]').forEach(form => {
+                form.addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    pendingOwnerForm = this;
+                    const desc = this.getAttribute('data-owner-confirm');
+                    if (ownerModalDesc && desc) {
+                        ownerModalDesc.textContent = desc + '. Введите пароль Владельца (главного администратора) для подтверждения.';
+                    }
+                    ownerModalInput.value = '';
+                    ownerModal.style.display = 'flex';
+                    setTimeout(() => ownerModalInput.focus(), 10);
+                });
+            });
+
+            ownerModalForm.addEventListener('submit', function (e) {
+                e.preventDefault();
+                if (!pendingOwnerForm) {
+                    closeOwnerModal();
+                    return;
+                }
+                const pwd = ownerModalInput.value;
+                if (!pwd) {
+                    ownerModalInput.focus();
+                    return;
+                }
+                const targetForm = pendingOwnerForm;
+                const hiddenInput = targetForm.querySelector('input[name="ownerPassword"]');
+                if (hiddenInput) {
+                    hiddenInput.value = pwd;
+                }
+                closeOwnerModal();
+                targetForm.submit();
+            });
+
+            if (ownerModalCloseBtn) ownerModalCloseBtn.addEventListener('click', closeOwnerModal);
+            if (ownerModalCancelBtn) ownerModalCancelBtn.addEventListener('click', closeOwnerModal);
+            ownerModal.addEventListener('click', function (e) {
+                if (e.target === ownerModal) closeOwnerModal();
+            });
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape' && ownerModal.style.display === 'flex') {
+                    closeOwnerModal();
+                }
+            });
+        }
+    })();
+</script>
+}

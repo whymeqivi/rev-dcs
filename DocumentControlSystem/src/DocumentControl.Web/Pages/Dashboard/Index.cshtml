@@ -1,0 +1,735 @@
+@page "/dashboard"
+@model DocumentControl.Web.Pages.Dashboard.IndexModel
+@using DocumentControl.Application.Interfaces
+@{
+    ViewData["Title"] = "Панель управления";
+    ViewData["ActivePage"] = "Dashboard";
+
+    string EvtBadge(string type) => type switch
+    {
+        "Created" => "badge-green",
+        "Deleted" => "badge-red",
+        "Renamed" => "badge-blue",
+        _ => "badge-yellow"
+    };
+}
+
+<!-- ═══ STAT CARDS ═══════════════════════════════════════════ -->
+<div class="stats-grid mb-4">
+    <a href="/packages" class="stat-card">
+        <div class="stat-label">Всего комплектов</div>
+        <div class="stat-value gray" id="stat-total-packages">@Model.Stats.TotalPackages</div>
+    </a>
+    <a href="/packages?filter=active" class="stat-card">
+        <div class="stat-label">Активных</div>
+        <div class="stat-value green" id="stat-active-packages">@Model.Stats.ActivePackages</div>
+    </a>
+    <a href="/packages?filter=queue" class="stat-card">
+        <div class="stat-label">В очереди</div>
+        <div class="stat-value yellow" id="stat-queue-packages">@Model.Stats.InQueuePackages</div>
+    </a>
+    <a href="/packages?filter=error" class="stat-card">
+        <div class="stat-label">Ошибок</div>
+        <div class="stat-value red" id="stat-error-packages">@Model.Stats.ErrorPackages</div>
+    </a>
+    <a href="/packages" class="stat-card">
+        <div class="stat-label">Версий всего</div>
+        <div class="stat-value blue" id="stat-total-versions">@Model.Stats.TotalVersions</div>
+    </a>
+    <a href="/packages?filter=queue" class="stat-card">
+        <div class="stat-label">В обработке</div>
+        <div class="stat-value yellow" id="stat-processing-versions">@Model.Stats.ProcessingVersions</div>
+    </a>
+</div>
+
+<!-- ═══ FORMS GRID ════════════════════════════════════════════ -->
+<div class="grid-2 mb-4">
+
+    <!-- Регистрация комплекта -->
+    <div class="card" style="display:flex;flex-direction:column">
+        <div class="card-header">
+            <div class="card-title">
+                <span class="app-icon app-icon-package"><svg><use href="#icon-package"/></svg></span> Зарегистрировать комплект
+            </div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(Model.SuccessMessage))
+        {
+            <div class="alert alert-success" data-auto-dismiss="5000">
+                <span class="alert-icon"><svg class="ui-icon ui-icon-md"><use href="#icon-check-circle"/></svg></span>
+                <div>@Model.SuccessMessage</div>
+                <button class="alert-close">✕</button>
+            </div>
+        }
+        @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+        {
+            <div class="alert alert-danger">
+                <span class="alert-icon"><svg class="ui-icon ui-icon-md"><use href="#icon-x-circle"/></svg></span>
+                <div>@Model.ErrorMessage</div>
+                <button class="alert-close">✕</button>
+            </div>
+        }
+
+        <form method="post" asp-page-handler="Register" data-loading="true" style="display:flex;flex-direction:column;flex-grow:1">
+            @Html.AntiForgeryToken()
+            <div class="form-group">
+                <label class="form-label">Путь к папке комплекта</label>
+                <input type="text"
+                       name="FolderPath"
+                       class="form-control"
+                       placeholder="Y:\Источник\Опора_1102  или  \\СЕРВЕР\общая\чертежи"
+                       value="@Model.FolderPath"
+                       autocomplete="off">
+                <div class="form-hint">Должен входить в белый список разрешённых путей</div>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Примечание к комплекту (необязательно)</label>
+                <textarea name="PackageNote"
+                          class="form-control"
+                          rows="2"
+                          maxlength="500"
+                          placeholder="Шифр проекта, стадия или комментарий (до 500 символов)">@Model.PackageNote</textarea>
+            </div>
+            <button type="submit" class="btn btn-primary w-100" style="margin-top:auto">
+                <span>＋</span> Зарегистрировать
+            </button>
+        </form>
+    </div>
+
+    <!-- Публикация версии -->
+    <div class="card" style="display:flex;flex-direction:column">
+        <div class="card-header">
+            <div class="card-title">
+                <span class="app-icon app-icon-version"><svg><use href="#icon-version"/></svg></span> Выпустить новую версию
+            </div>
+        </div>
+
+        @if (!string.IsNullOrEmpty(Model.SuccessMessageVersion))
+        {
+            <div class="alert alert-success" data-auto-dismiss="5000">
+                <span class="alert-icon"><svg class="ui-icon ui-icon-md"><use href="#icon-check-circle"/></svg></span>
+                <div>@Model.SuccessMessageVersion</div>
+                <button class="alert-close">✕</button>
+            </div>
+        }
+        @if (!string.IsNullOrEmpty(Model.ErrorMessageVersion))
+        {
+            <div class="alert alert-danger">
+                <span class="alert-icon"><svg class="ui-icon ui-icon-md"><use href="#icon-x-circle"/></svg></span>
+                <div>@Model.ErrorMessageVersion</div>
+                <button class="alert-close">✕</button>
+            </div>
+        }
+
+        <form method="post" asp-page-handler="PublishVersion" data-loading="true" style="display:flex;flex-direction:column;flex-grow:1">
+            @Html.AntiForgeryToken()
+            <div class="form-group">
+                <label class="form-label">Путь к файлу или папке версии</label>
+                <input type="text"
+                       name="VersionPath"
+                       class="form-control"
+                       placeholder="Y:\Источник\Опора_1102\Изменение_3  или  *.pdf"
+                       value="@Model.VersionPath"
+                       autocomplete="off">
+                <div class="form-hint">
+                    Родительская папка должна совпадать с зарегистрированным комплектом.
+                    Решение о выпуске принимает только инженер ПТО.
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Примечание к версии (необязательно)</label>
+                <textarea name="VersionNote"
+                          class="form-control"
+                          rows="2"
+                          maxlength="500"
+                          placeholder="Причина изменения, номера заменённых листов (до 500 символов)">@Model.VersionNote</textarea>
+            </div>
+            <button type="submit" class="btn btn-success w-100" style="margin-top:auto">
+                <span>▶</span> Опубликовать версию
+            </button>
+        </form>
+    </div>
+
+</div>
+
+<!-- ═══ ПАКЕТНАЯ ОБРАБОТКА ════════════════════════════════════ -->
+<div class="card" id="batch-panel">
+    <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+        <div>
+            <div class="card-title"><span class="app-icon app-icon-batch"><svg><use href="#icon-batch"/></svg></span> Пакетная обработка файлов</div>
+            <div style="margin-top:4px;font-size:13px;color:var(--text-secondary)">
+                Отметьте события из мониторинга и назначьте действие для каждого
+            </div>
+        </div>
+
+        <!-- Filter Button & Popover -->
+        <div class="monitor-filter-wrapper">
+            <button type="button" id="dashboard-filter-btn" class="btn btn-ghost btn-sm monitor-filter-btn" title="Фильтр событий монитора">
+                <span class="app-icon app-icon-xs app-icon-filter"><svg><use href="#icon-filter"/></svg></span> Фильтр
+                <span id="dashboard-filter-badge" class="badge badge-blue" style="display:none;margin-left:4px;padding:2px 6px;font-size:10px"></span>
+            </button>
+
+            <div id="dashboard-filter-popup" class="monitor-filter-card" style="display:none">
+                <div class="filter-card-header">
+                    <div class="filter-card-title">
+                        <span class="app-icon app-icon-xs app-icon-filter"><svg><use href="#icon-filter"/></svg></span> Фильтр событий монитора
+                    </div>
+                    <button type="button" class="filter-close-btn" title="Закрыть">&times;</button>
+                </div>
+                <div class="filter-card-body">
+                    <div class="form-group">
+                        <label class="form-label" style="font-size:12px;margin-bottom:4px">Поиск по тексту</label>
+                        <input type="text" class="form-input form-input-sm filter-search-input" placeholder="Часть имени файла, папки, пути..." autocomplete="off">
+                    </div>
+                    <div class="form-group" style="margin-top:8px">
+                        <label class="form-label" style="font-size:12px;margin-bottom:4px">Вид события</label>
+                        <select class="form-select form-select-sm filter-type-select">
+                            <option value="">Все события</option>
+                            <option value="Created">Created (Создание)</option>
+                            <option value="Changed">Changed (Изменение)</option>
+                            <option value="Renamed">Renamed (Переименование)</option>
+                            <option value="Deleted">Deleted (Удаление)</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin-top:8px">
+                        <label class="form-label" style="font-size:12px;margin-bottom:4px">Диапазон времени</label>
+                        <select class="form-select form-select-sm filter-time-select">
+                            <option value="all">За всё время</option>
+                            <option value="15m">Последние 15 минут</option>
+                            <option value="1h">Последний 1 час</option>
+                            <option value="4h">Последние 4 часа</option>
+                            <option value="24h">Последние 24 часа</option>
+                            <option value="custom">Указать диапазон (С ... По)...</option>
+                        </select>
+                    </div>
+                    <div class="filter-custom-time-box grid-2" style="display:none;margin-top:8px">
+                        <div>
+                            <label class="form-label" style="font-size:11px;margin-bottom:2px">С (начало)</label>
+                            <input type="datetime-local" class="form-input form-input-sm filter-time-from" style="font-size:11px">
+                        </div>
+                        <div>
+                            <label class="form-label" style="font-size:11px;margin-bottom:2px">По (конец)</label>
+                            <input type="datetime-local" class="form-input form-input-sm filter-time-to" style="font-size:11px">
+                        </div>
+                    </div>
+                </div>
+                <div class="filter-card-footer">
+                    <button type="button" class="btn btn-ghost btn-sm filter-reset-btn">Сбросить</button>
+                    <button type="button" class="btn btn-primary btn-sm filter-apply-btn">Применить</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (!Model.RecentChanges.Any())
+    {
+        <div class="empty-state">
+            <div><span class="app-icon app-icon-xl app-icon-radar"><svg><use href="#icon-radar"/></svg></span></div>
+            <p>
+                Нет событий в буфере мониторинга.<br>
+                <span class="text-muted text-sm">
+                    Убедитесь, что служба мониторинга подключена и файлы были изменены в отслеживаемой папке.
+                </span>
+            </p>
+            <a href="/monitor" class="btn btn-ghost btn-sm" style="margin-top:8px"><svg class="ui-icon ui-icon-sm"><use href="#icon-eye"/></svg> Открыть монитор</a>
+        </div>
+    }
+    else
+    {
+        <!-- Toolbar -->
+        <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none">
+                <input type="checkbox" id="batch-select-all" style="cursor:pointer">
+                <span class="text-sm">Выбрать все</span>
+            </label>
+            <span class="text-muted text-sm" id="batch-selected-count">Выбрано: 0 из @Model.RecentChanges.Count</span>
+
+            <div style="margin-left:auto;display:flex;gap:8px">
+                <button id="batch-reset-btn" class="btn btn-ghost btn-sm" title="Сбросить все выбранные галочки">Отмена</button>
+                <button id="batch-preview-btn" class="btn btn-primary btn-sm" disabled>
+                    Действие (ОК)
+                </button>
+            </div>
+        </div>
+
+        <!-- Events table -->
+        <div class="table-wrapper" style="max-height:320px;overflow-y:auto;border-radius:6px">
+            <table class="dc-table" id="batch-table">
+                <thead>
+                    <tr>
+                        <th style="width:36px;text-align:center"></th>
+                        <th style="width:90px">Время</th>
+                        <th style="width:90px">Событие</th>
+                        <th>Путь</th>
+                        <th style="width:200px">Действие</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var evt in Model.RecentChanges.Take(100))
+                    {
+                        bool isPdf = evt.FullPath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+                        bool isRootOrOutput = (!string.IsNullOrWhiteSpace(Model.FileMonitorOptions?.WatchPath) && DocumentControl.Application.Common.HierarchyValidationHelper.ArePathsEqual(evt.FullPath, Model.FileMonitorOptions.WatchPath)) ||
+                                              (!string.IsNullOrWhiteSpace(Model.StorageOptions?.SourceRoot) && DocumentControl.Application.Common.HierarchyValidationHelper.ArePathsEqual(evt.FullPath, Model.StorageOptions.SourceRoot)) ||
+                                              (!string.IsNullOrWhiteSpace(Model.StorageOptions?.OutputRoot) && (DocumentControl.Application.Common.HierarchyValidationHelper.ArePathsEqual(evt.FullPath, Model.StorageOptions.OutputRoot) || DocumentControl.Application.Common.HierarchyValidationHelper.IsSubpathOf(evt.FullPath, Model.StorageOptions.OutputRoot)));
+                        // Для "Deleted" и корневых/выходных папок строки — только информационные, действие деактивировано
+                        bool isActionable = evt.ChangeType != "Deleted" && !isRootOrOutput;
+
+                        <tr class="batch-row monitor-row @(isActionable ? "" : "batch-row-muted")"
+                            style="@(isActionable ? "" : "opacity:.45;")"
+                            data-event-type="@evt.ChangeType"
+                            data-event-time="@evt.DetectedAt.ToUnixTimeMilliseconds()"
+                            data-event-path="@evt.FullPath"
+                            data-event-oldpath="@evt.OldFullPath">
+                            <td style="text-align:center">
+                                @if (isActionable)
+                                {
+                                    <input type="checkbox"
+                                           class="batch-checkbox"
+                                           style="cursor:pointer"
+                                           data-path="@evt.FullPath"
+                                           data-default-action="@(isPdf ? "1" : "0")">
+                                }
+                            </td>
+                            <td class="text-muted text-sm" style="white-space:nowrap">
+                                @evt.DetectedAt.ToLocalTime().ToString("HH:mm:ss")
+                            </td>
+                            <td>
+                                <span class="badge @EvtBadge(evt.ChangeType)">@evt.ChangeType</span>
+                            </td>
+                            <td class="text-sm" style="word-break:break-all">
+                                <span class="path-text">@evt.FullPath</span>
+                                @if (!string.IsNullOrEmpty(evt.OldFullPath))
+                                {
+                                    <div style="font-size:12px;margin-top:4px;color:var(--text-secondary)">
+                                        ← <span class="path-text">@evt.OldFullPath</span>
+                                    </div>
+                                }
+                            </td>
+                            <td>
+                                @if (isActionable)
+                                {
+                                    // Используем Html.Raw для select, чтобы избежать RZ1031
+                                    // (Tag Helper не допускает C# в атрибутах option)
+                                    string selPkg = isPdf ? "" : " selected";
+                                    string selVer = isPdf ? " selected" : "";
+                                    @Html.Raw($@"<select class=""batch-action-select form-control"" style=""padding:4px 6px;font-size:12px;height:auto"" disabled>
+                                        <option value=""0""{selPkg}>Зарег. комплект</option>
+                                        <option value=""1""{selVer}>Добавить версию</option>
+                                    </select>")
+                                }
+                                else
+                                {
+                                    <span class="text-muted text-sm">—</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @if (Model.RecentChanges.Count > 100)
+        {
+            <div class="text-muted text-sm" style="margin-top:8px;text-align:center">
+                Показаны последние 100 из @Model.RecentChanges.Count событий.
+                <a href="/monitor">Открыть полный монитор →</a>
+            </div>
+        }
+    }
+</div>
+
+<!-- ═══ MODAL: Предварительный просмотр ════════════════════════ -->
+<div id="batch-modal-overlay"
+     style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:1000;overflow-y:auto;padding:40px 16px"
+     role="dialog" aria-modal="true" aria-labelledby="batch-modal-title">
+    <div style="max-width:660px;margin:0 auto;background:var(--card-bg,#1e293b);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.5)">
+
+        <!-- Header -->
+        <div style="padding:20px 24px;border-bottom:1px solid var(--border-color,rgba(255,255,255,.08))">
+            <div id="batch-modal-title" style="font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px"><svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-search"/></svg> Предварительный просмотр изменений</div>
+            <div class="text-muted text-sm" style="margin-top:4px">
+                Проверьте операции перед постановкой в очередь воркера
+            </div>
+        </div>
+
+        <!-- Body: дерево изменений -->
+        <div id="batch-modal-body"
+             style="padding:20px 24px;max-height:52vh;overflow-y:auto">
+        </div>
+
+        <!-- Summary bar -->
+        <div id="batch-modal-summary"
+             style="padding:10px 24px;border-top:1px solid var(--border-color,rgba(255,255,255,.08));border-bottom:1px solid var(--border-color,rgba(255,255,255,.08));background:rgba(0,0,0,.15)">
+        </div>
+
+        <!-- Footer -->
+        <div style="padding:16px 24px;display:flex;gap:10px;justify-content:flex-end">
+            <button id="batch-modal-cancel" class="btn btn-ghost">Отмена</button>
+            <button id="batch-modal-accept" class="btn btn-success">
+                <svg class="ui-icon ui-icon-sm"><use href="#icon-check-circle"/></svg> Принять
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- ═══ MODAL: Результат постановки в очередь ═════════════════ -->
+<div id="batch-result-overlay"
+     style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:1001;overflow-y:auto;padding:40px 16px">
+    <div style="max-width:480px;margin:0 auto;background:var(--card-bg,#1e293b);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.5)">
+        <div style="padding:20px 24px;border-bottom:1px solid var(--border-color,rgba(255,255,255,.08))">
+            <div style="font-size:16px;font-weight:700" id="batch-result-title">Результат</div>
+        </div>
+        <div id="batch-result-body" style="padding:20px 24px"></div>
+        <div style="padding:16px 24px;display:flex;justify-content:flex-end">
+            <button id="batch-result-close" class="btn btn-primary">OK</button>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+(function () {
+    'use strict';
+
+    const selectAll    = document.getElementById('batch-select-all');
+    const previewBtn   = document.getElementById('batch-preview-btn');
+    const resetBtn     = document.getElementById('batch-reset-btn');
+    const countLabel   = document.getElementById('batch-selected-count');
+    const overlay      = document.getElementById('batch-modal-overlay');
+    const modalBody    = document.getElementById('batch-modal-body');
+    const modalSummary = document.getElementById('batch-modal-summary');
+    const modalCancel  = document.getElementById('batch-modal-cancel');
+    const modalAccept  = document.getElementById('batch-modal-accept');
+    const resultOverlay= document.getElementById('batch-result-overlay');
+    const resultTitle  = document.getElementById('batch-result-title');
+    const resultBody   = document.getElementById('batch-result-body');
+    const resultClose  = document.getElementById('batch-result-close');
+
+    // Инициализация фильтра событий монитора (работает всегда)
+    new MonitorEventFilter({
+        tableId: 'batch-table',
+        triggerBtnId: 'dashboard-filter-btn',
+        popupId: 'dashboard-filter-popup',
+        badgeId: 'dashboard-filter-badge',
+        onFilterApplied: () => {
+            if (typeof updateUI === 'function') {
+                updateUI();
+            }
+        }
+    });
+
+    if (!previewBtn) return; // Панель пакетных действий не отрендерилась (нет событий)
+
+    // Текущий preview-результат (для передачи в confirm)
+    let currentPreviewItems = [];
+
+    // Antiforgery token
+    function getAntiforgeryToken() {
+        const el = document.querySelector('input[name="__RequestVerificationToken"]');
+        return el ? el.value : '';
+    }
+
+    function esc(str) {
+        return String(str)
+            .replace(/&/g,'&amp;')
+            .replace(/</g,'&lt;')
+            .replace(/>/g,'&gt;')
+            .replace(/"/g,'&quot;');
+    }
+
+    function getAllCheckboxes() {
+        return Array.from(document.querySelectorAll('.batch-checkbox'));
+    }
+
+    function getAllCheckedBoxes() {
+        return getAllCheckboxes().filter(cb => cb.checked);
+    }
+
+    function getVisibleCheckboxes() {
+        return Array.from(document.querySelectorAll('tr.batch-row:not([style*="display: none"]) .batch-checkbox'));
+    }
+
+    function getVisibleCheckedBoxes() {
+        return getVisibleCheckboxes().filter(cb => cb.checked);
+    }
+
+    function getCheckedRows() {
+        return getAllCheckedBoxes();
+    }
+
+    function updateUI() {
+        const allChecked = getAllCheckedBoxes();
+        const allTotal = getAllCheckboxes().length;
+        const visibleChecked = getVisibleCheckedBoxes();
+        const visibleTotal = getVisibleCheckboxes().length;
+
+        if (visibleTotal < allTotal) {
+            countLabel.textContent = `Выбрано: ${allChecked.length} (в фильтре: ${visibleChecked.length} из ${visibleTotal})`;
+        } else {
+            countLabel.textContent = `Выбрано: ${allChecked.length} из ${allTotal}`;
+        }
+
+        previewBtn.disabled = allChecked.length === 0;
+        if (selectAll) {
+            selectAll.indeterminate = visibleChecked.length > 0 && visibleChecked.length < visibleTotal;
+            selectAll.checked = visibleTotal > 0 && visibleChecked.length === visibleTotal;
+        }
+    }
+
+    function enableSelectForRow(cb, enable) {
+        const row    = cb.closest('tr');
+        const select = row ? row.querySelector('.batch-action-select') : null;
+        if (select) select.disabled = !enable;
+    }
+
+    window.updateBatchUI = updateUI;
+
+    // Инициализация чекбоксов (делегирование событий на таблицу)
+    const batchTableEl = document.getElementById('batch-table');
+    if (batchTableEl) {
+        batchTableEl.addEventListener('change', (e) => {
+            const cb = e.target.closest('.batch-checkbox');
+            if (!cb) return;
+
+            enableSelectForRow(cb, cb.checked);
+            if (cb.checked) {
+                const row    = cb.closest('tr');
+                const select = row ? row.querySelector('.batch-action-select') : null;
+                if (select && select.value === '' ) {
+                    select.value = cb.dataset.defaultAction || '0';
+                }
+            }
+            updateUI();
+        });
+    }
+
+    // Select All
+    selectAll && selectAll.addEventListener('change', () => {
+        getVisibleCheckboxes().forEach(cb => {
+            cb.checked = selectAll.checked;
+            enableSelectForRow(cb, cb.checked);
+        });
+        updateUI();
+    });
+
+    // Reset
+    resetBtn && resetBtn.addEventListener('click', () => {
+        getAllCheckboxes().forEach(cb => {
+            cb.checked = false;
+            enableSelectForRow(cb, false);
+        });
+        if (selectAll) selectAll.checked = false;
+        updateUI();
+    });
+
+    // Сбор выбранных элементов
+    function collectSelectedItems() {
+        return getAllCheckedBoxes().map(cb => {
+            const row    = cb.closest('tr');
+            const select = row ? row.querySelector('.batch-action-select') : null;
+            return {
+                fullPath: cb.dataset.path,
+                action: select ? parseInt(select.value, 10) : 0
+            };
+        });
+    }
+
+    // AJAX helper
+    async function postJson(handler, body) {
+        const resp = await fetch(`/dashboard?handler=${handler}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'RequestVerificationToken': getAntiforgeryToken()
+            },
+            body: JSON.stringify(body)
+        });
+        if (!resp.ok) {
+            const err = await resp.json().catch(() => ({ error: resp.statusText }));
+            throw new Error(err.error || `HTTP ${resp.status}`);
+        }
+        return resp.json();
+    }
+
+    // Рендер дерева preview
+    function renderPreview(data) {
+        currentPreviewItems = [];
+        // Сохраняем только WillSucceed и Warning (fail пропустим при confirm)
+        data.groups.forEach(g => g.items.forEach(it => {
+            if (it.status !== 2 /* WillFail */) {
+                currentPreviewItems.push({ fullPath: it.fullPath, action: it.action });
+            }
+        }));
+
+        let html = '';
+        if (!data.groups || data.groups.length === 0) {
+            html = '<div class="text-muted text-sm" style="text-align:center;padding:24px">Нет элементов для отображения.</div>';
+        } else {
+            data.groups.forEach(group => {
+                html += `<div style="margin-bottom:18px;background:rgba(255,255,255,.02);border:1px solid rgba(255,255,255,.07);border-radius:8px;padding:12px 14px">`;
+                html += `<div style="font-weight:600;font-size:14px;margin-bottom:6px;display:flex;align-items:center;gap:8px">`;
+                html += `<svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-package"/></svg>`;
+                html += `<span style="word-break:break-all">Комплект: <strong>${esc(group.groupLabel)}</strong></span>`;
+                html += `</div>`;
+                html += `<div style="font-family:monospace;font-size:11px;color:var(--text-muted,#94a3b8);margin-bottom:8px;padding-left:24px;word-break:break-all">${esc(group.groupPath)}</div>`;
+                html += `<div style="padding-left:14px;position:relative">`;
+                group.items.forEach(item => {
+                    const iconId = item.status === 0 ? 'icon-check-circle' : item.status === 1 ? 'icon-alert-triangle' : 'icon-x-circle';
+                    const color = item.status === 0 ? 'var(--accent-green,#22c55e)'
+                                : item.status === 1 ? 'var(--accent-yellow,#eab308)'
+                                : 'var(--accent-red,#ef4444)';
+                    const icon  = `<svg class="ui-icon ui-icon-sm" style="color:${color}"><use href="#${iconId}"/></svg>`;
+                    const bgBadge = item.status === 0 ? 'rgba(34,197,94,0.14)'
+                                  : item.status === 1 ? 'rgba(234,179,8,0.14)'
+                                  : 'rgba(239,68,68,0.14)';
+                    const borderBadge = item.status === 0 ? 'rgba(34,197,94,0.35)'
+                                      : item.status === 1 ? 'rgba(234,179,8,0.35)'
+                                      : 'rgba(239,68,68,0.35)';
+                    const actionLabel = item.action === 0 ? 'Комплект' : 'Версия';
+
+                    html += `<div style="display:flex;gap:10px;padding:8px 0;border-top:1px solid rgba(255,255,255,.05);align-items:flex-start">`;
+                    html += `<span style="color:var(--text-muted,#94a3b8);font-family:monospace;font-size:12px;user-select:none;margin-top:2px">└──</span>`;
+                    html += `<span style="flex-shrink:0;margin-top:1px">${icon}</span>`;
+                    html += `<div style="flex-grow:1">`;
+                    html += `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">`;
+                    html += `<span style="display:inline-block;padding:2px 8px;font-size:11px;font-weight:700;border-radius:4px;color:${color};background:${bgBadge};border:1px solid ${borderBadge};letter-spacing:0.3px">${actionLabel}</span>`;
+                    html += `<span class="text-sm" style="font-weight:600;color:${color}">${esc(item.message)}</span>`;
+                    html += `</div>`;
+                    html += `<div style="font-size:11px;color:var(--text-muted,#94a3b8);margin-top:3px;word-break:break-all;font-family:monospace">${esc(item.fullPath)}</div>`;
+                    html += `</div></div>`;
+                });
+                html += `</div></div>`;
+            });
+        }
+
+        modalBody.innerHTML = html;
+
+        const succeedColor = 'var(--accent-green,#22c55e)';
+        const warnColor    = 'var(--accent-yellow,#eab308)';
+        const failColor    = 'var(--accent-red,#ef4444)';
+        modalSummary.innerHTML = `
+            <div style="display:flex;gap:20px;font-size:13px;flex-wrap:wrap">
+                <span style="color:${succeedColor};display:inline-flex;align-items:center;gap:5px"><svg class="ui-icon ui-icon-sm"><use href="#icon-check-circle"/></svg> Будет выполнено: <strong>${data.willSucceedCount}</strong></span>
+                <span style="color:${warnColor};display:inline-flex;align-items:center;gap:5px"><svg class="ui-icon ui-icon-sm"><use href="#icon-alert-triangle"/></svg> Предупреждений: <strong>${data.warningCount}</strong></span>
+                <span style="color:${failColor};display:inline-flex;align-items:center;gap:5px"><svg class="ui-icon ui-icon-sm"><use href="#icon-x-circle"/></svg> Ошибок (будут пропущены): <strong>${data.willFailCount}</strong></span>
+            </div>`;
+
+        // Если нечего выполнять — деактивировать Принять
+        const hasActionable = currentPreviewItems.length > 0;
+        modalAccept.disabled = !hasActionable;
+        modalAccept.title = hasActionable ? '' : 'Нет операций для выполнения';
+    }
+
+    // Открыть / закрыть модальное окно preview
+    function openModal() {
+        overlay.style.display = 'block';
+        document.body.style.overflow = 'hidden';
+    }
+    function closeModal() {
+        overlay.style.display = 'none';
+        document.body.style.overflow = '';
+    }
+    function openResultModal(title, html) {
+        resultTitle.textContent = title;
+        resultBody.innerHTML = html;
+        resultOverlay.style.display = 'block';
+    }
+    function closeResultModal() {
+        resultOverlay.style.display = 'none';
+        document.body.style.overflow = '';
+    }
+
+    // Закрытие по клику на оверлей
+    overlay.addEventListener('click', e => { if (e.target === overlay) closeModal(); });
+    resultOverlay.addEventListener('click', e => { if (e.target === resultOverlay) closeResultModal(); });
+
+    // Preview
+    previewBtn.addEventListener('click', async () => {
+        const items = collectSelectedItems();
+        if (!items.length) return;
+
+        previewBtn.disabled = true;
+        previewBtn.textContent = 'Анализ...';
+
+        try {
+            const data = await postJson('BatchPreview', { items });
+            renderPreview(data);
+            openModal();
+        } catch (ex) {
+            alert(`Ошибка при формировании предварительного просмотра:\n${ex.message}`);
+        } finally {
+            previewBtn.disabled = false;
+            previewBtn.innerHTML = '<svg class="ui-icon ui-icon-sm"><use href="#icon-zap"/></svg> Применить действия';
+            updateUI();
+        }
+    });
+
+    // Отмена в modal
+    modalCancel.addEventListener('click', closeModal);
+
+    // Принять (confirm)
+    modalAccept.addEventListener('click', async () => {
+        if (!currentPreviewItems.length) return;
+
+        modalAccept.disabled = true;
+        modalAccept.textContent = 'Постановка в очередь...';
+        modalCancel.disabled = true;
+
+        try {
+            const data = await postJson('BatchConfirm', { items: currentPreviewItems });
+            closeModal();
+
+            let resultHtml = `<div style="display:flex;flex-direction:column;gap:10px;margin-bottom:12px">`;
+            if (data.queuedCount > 0) {
+                resultHtml += `<div class="alert alert-success" style="margin-bottom:0">
+                    <span class="alert-icon"><svg class="ui-icon ui-icon-md"><use href="#icon-check-circle"/></svg></span>
+                    <div>Поставлено в очередь: <strong>${data.queuedCount}</strong> операций</div>
+                </div>`;
+            }
+            if (data.skippedCount > 0) {
+                resultHtml += `<div class="alert alert-warning" style="margin-bottom:0">
+                    <span class="alert-icon"><svg class="ui-icon ui-icon-md"><use href="#icon-alert-triangle"/></svg></span>
+                    <div style="flex:1">
+                        <div>Пропущено: <strong>${data.skippedCount}</strong></div>
+                        ${data.messages && data.messages.length ? `<ul style="margin:6px 0 0 16px;font-size:12px">${data.messages.map(m => `<li style="margin-bottom:3px">${esc(m)}</li>`).join('')}</ul>` : ''}
+                    </div>
+                </div>`;
+            }
+            resultHtml += `</div>`;
+            if (data.queuedCount > 0) {
+                resultHtml += `<div class="text-muted text-sm" style="margin-top:6px">Воркер обработает задачи в фоновом режиме. Статус отображается в <a href="/packages">реестре</a>.</div>`;
+            }
+
+            openResultModal('Операции поставлены в очередь', resultHtml);
+
+            // Сбросить галочки после успеха
+            getAllCheckboxes().forEach(cb => {
+                cb.checked = false;
+                enableSelectForRow(cb, false);
+            });
+            if (selectAll) selectAll.checked = false;
+            updateUI();
+
+        } catch (ex) {
+            alert(`Ошибка при постановке в очередь:\n${ex.message}`);
+        } finally {
+            modalAccept.disabled = false;
+            modalAccept.innerHTML = '<svg class="ui-icon ui-icon-sm"><use href="#icon-check-circle"/></svg> Принять и поставить в очередь';
+            modalCancel.disabled = false;
+        }
+    });
+
+    // Result modal close
+    resultClose.addEventListener('click', closeResultModal);
+
+    // Escape закрывает оба модальных окна
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        if (resultOverlay.style.display !== 'none') closeResultModal();
+        else if (overlay.style.display !== 'none') closeModal();
+    });
+
+    updateUI();
+})();
+</script>
+}

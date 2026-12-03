@@ -1,0 +1,56 @@
+# ==============================================================================
+# DocumentControlSystem — Systemd Service Unit: Web Management Panel (dcs-web)
+#
+# Интеграция: Type=notify (Microsoft.Extensions.Hosting.Systemd / sd_notify)
+# Общий системный пользователь: doccontrol (совместное чтение chmod 600 Ed25519 ключа
+# и WAL-файлов SQLite БД с фоновой службой dcs-worker).
+# ==============================================================================
+
+[Unit]
+Description=DocumentControl System Web Management Panel
+After=network.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=doccontrol
+Group=doccontrol
+
+WorkingDirectory=/opt/doccontrol/web
+ExecStart=/opt/doccontrol/web/DocumentControl.Web
+
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1
+Environment=DOTNET_PRINT_TELEMETRY_MESSAGE=0
+Environment=Database__Path=/var/lib/doccontrol/data/document_control.db
+Environment=Security__Ed25519__PrivateKeyPath=/var/lib/doccontrol/keys/dcs_master.key
+
+StateDirectory=doccontrol
+StateDirectoryMode=0750
+LogsDirectory=doccontrol
+LogsDirectoryMode=0750
+
+Restart=always
+RestartSec=5s
+KillMode=mixed
+TimeoutStopSec=25s
+
+# ── Systemd Security Hardening ──────────────────────────────────
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+PrivateDevices=true
+
+# Разрешённые каталоги записи (БД, ключи, логи, конфиги и хранилище чертежей /srv/doccontrol)
+ReadWritePaths=/var/lib/doccontrol /var/log/doccontrol /etc/doccontrol -/srv/doccontrol
+
+[Install]
+WantedBy=multi-user.target

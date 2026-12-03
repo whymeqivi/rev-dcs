@@ -1,0 +1,79 @@
+@page "/login"
+@model DocumentControl.Web.Pages.Account.LoginModel
+@{
+    Layout = null;
+    var currentTheme = Request.Cookies["doccontrol_theme"];
+    if (string.IsNullOrEmpty(currentTheme) || (currentTheme != "light" && currentTheme != "dark"))
+    {
+        currentTheme = "dark";
+    }
+}
+<!DOCTYPE html>
+<html lang="ru" data-theme="@currentTheme">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Вход в систему — rev-dcs</title>
+    <link rel="icon" type="image/svg+xml" href="~/favicon.svg" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/app.css" asp-append-version="true" />
+</head>
+<body style="display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;background:var(--bg-body)">
+    <div class="card" style="width:100%;max-width:420px;padding:32px 28px;box-shadow:0 12px 32px rgba(0,0,0,0.35)">
+        <div style="text-align:center;margin-bottom:24px">
+            <div style="margin-bottom:14px;display:flex;justify-content:center">
+                <span id="loginFoxLogo" class="app-icon app-icon-verify" style="margin-right:0;width:56px;height:56px;border-radius:14px;transition:background-color 1.4s ease,border-color 1.4s ease">
+                    <svg viewBox="0 0 24 24" style="width:34px;height:34px;transition:stroke 1.4s ease"><path d="M5.2 3.5Q4.6 3.1 4.3 3.9L3 10.6Q2.8 11.8 3.7 12.7L11.1 20.4Q12 21.3 12.9 20.4L20.3 12.7Q21.2 11.8 21 10.6L19.7 3.9Q19.4 3.1 18.8 3.5L15.4 8.3Q12 7.8 8.6 8.3Z"/><path d="M3.4 11.6Q7.5 14.5 12 15.6Q16.5 14.5 20.6 11.6"/></svg>
+                </span>
+            </div>
+            <div style="font-size:18px;font-weight:700;letter-spacing:0.02em;color:var(--text-primary);line-height:1.25">
+                <span style="color:var(--accent-blue);font-weight:600">rev</span>-dcs
+            </div>
+            <h1 style="font-size:20px;font-weight:700;margin:4px 0 0 0;color:var(--text-primary)">Центр Управления</h1>
+        </div>
+
+        @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+        {
+            <div class="alert alert-danger" style="margin-bottom:16px;display:flex;align-items:center;gap:8px">
+                <svg class="ui-icon ui-icon-md" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                <span>@Model.ErrorMessage</span>
+            </div>
+        }
+
+        <form method="post">
+            @Html.AntiForgeryToken()
+            <input type="hidden" asp-for="ReturnUrl" />
+
+            <div class="form-group" style="margin-bottom:14px">
+                <label class="form-label" for="Username">Логин пользователя</label>
+                <input type="text" id="Username" asp-for="Username" class="form-control" placeholder="login" required autofocus autocomplete="username" />
+            </div>
+
+            <div class="form-group" style="margin-bottom:20px">
+                <label class="form-label" for="Password">Пароль</label>
+                <input type="password" id="Password" asp-for="Password" class="form-control" placeholder="password" required autocomplete="current-password" />
+            </div>
+
+            <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;padding:10px 16px;font-weight:600">
+                Войти
+            </button>
+        </form>
+    </div>
+    <script>
+        (function () {
+            var logo = document.getElementById('loginFoxLogo');
+            if (!logo) return;
+            var svg = logo.querySelector('svg');
+            if (!svg) return;
+
+            function applyRandomColor() {
+                var hue = Math.floor(Math.random() * 360);
+                svg.style.stroke = 'hsl(' + hue + ', 78%, 60%)';
+                logo.style.borderColor = 'hsla(' + hue + ', 78%, 60%, 0.38)';
+                logo.style.backgroundColor = 'hsla(' + hue + ', 78%, 60%, 0.14)';
+            }
+
+            setInterval(applyRandomColor, 3500);
+        })();
+    </script>
+</body>
+</html>

@@ -1,0 +1,187 @@
+@page "/monitor"
+@model DocumentControl.Web.Pages.Monitor.IndexModel
+@{
+    ViewData["Title"] = "Монитор изменений";
+    ViewData["ActivePage"] = "Monitor";
+}
+
+<div class="card">
+    <div class="card-header">
+        <div class="card-title">
+            <span class="app-icon app-icon-radar"><svg><use href="#icon-radar"/></svg></span> Мониторинг файловой системы
+            @switch (Model.MonitorStatus)
+            {
+                case DocumentControl.Application.Interfaces.StorageConnectionStatus.Connected:
+                    <span class="live-indicator" style="margin-left:8px" title="Сетевой путь активен">
+                        <span class="live-dot"></span> Активен
+                    </span>
+                    break;
+                case DocumentControl.Application.Interfaces.StorageConnectionStatus.Connecting:
+                    <span class="live-indicator warning" style="margin-left:8px;background:rgba(234,179,8,0.1);color:#eab308;border-color:rgba(234,179,8,0.3)" title="Подключение к сетевому пути...">
+                        <span class="live-dot" style="background:#eab308"></span> Подключение...
+                    </span>
+                    break;
+                case DocumentControl.Application.Interfaces.StorageConnectionStatus.Disconnected:
+                    <span class="live-indicator danger" style="margin-left:8px;background:rgba(239,68,68,0.1);color:#ef4444;border-color:rgba(239,68,68,0.3)" title="Сетевое хранилище недоступно">
+                        <span class="live-dot" style="background:#ef4444"></span> Связь потеряна
+                    </span>
+                    break;
+                default:
+                    <span class="live-indicator" style="margin-left:8px;background:rgba(148,163,184,0.1);color:#94a3b8;border-color:rgba(148,163,184,0.3)">
+                        <span class="live-dot" style="background:#94a3b8"></span> Остановлен
+                    </span>
+                    break;
+            }
+        </div>
+        <div style="display:flex;align-items:center;gap:10px">
+            <span class="text-muted text-sm font-monospace">@Model.WatchPath</span>
+
+            <!-- Monitor Event Filter Button & Popover -->
+            <div class="monitor-filter-wrapper">
+                <button type="button" id="monitor-page-filter-btn" class="btn btn-ghost btn-sm monitor-filter-btn" title="Фильтр событий монитора">
+                    <span class="app-icon app-icon-xs app-icon-filter"><svg><use href="#icon-filter"/></svg></span> Фильтр
+                    <span id="monitor-page-filter-badge" class="badge badge-blue" style="display:none;margin-left:4px;padding:2px 6px;font-size:10px"></span>
+                </button>
+
+                <div id="monitor-page-filter-popup" class="monitor-filter-card" style="display:none">
+                    <div class="filter-card-header">
+                        <div class="filter-card-title">
+                            <span class="app-icon app-icon-xs app-icon-filter"><svg><use href="#icon-filter"/></svg></span> Фильтр событий монитора
+                        </div>
+                        <button type="button" class="filter-close-btn">&times;</button>
+                    </div>
+                    <div class="filter-card-body">
+                        <div class="form-group">
+                            <label class="form-label" style="font-size:12px;margin-bottom:4px">Поиск по тексту</label>
+                            <input type="text" class="form-input form-input-sm filter-search-input" placeholder="Часть имени файла, папки, пути..." autocomplete="off">
+                        </div>
+                        <div class="form-group" style="margin-top:8px">
+                            <label class="form-label" style="font-size:12px;margin-bottom:4px">Вид события</label>
+                            <select class="form-select form-select-sm filter-type-select">
+                                <option value="">Все события</option>
+                                <option value="Created">Created (Создание)</option>
+                                <option value="Changed">Changed (Изменение)</option>
+                                <option value="Renamed">Renamed (Переименование)</option>
+                                <option value="Deleted">Deleted (Удаление)</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin-top:8px">
+                            <label class="form-label" style="font-size:12px;margin-bottom:4px">Диапазон времени</label>
+                            <select class="form-select form-select-sm filter-time-select">
+                                <option value="all">За всё время</option>
+                                <option value="15m">Последние 15 минут</option>
+                                <option value="1h">Последний 1 час</option>
+                                <option value="4h">Последние 4 часа</option>
+                                <option value="24h">Последние 24 часа</option>
+                                <option value="custom">Указать диапазон (С ... По)...</option>
+                            </select>
+                        </div>
+                        <div class="filter-custom-time-box grid-2" style="display:none;margin-top:8px">
+                            <div>
+                                <label class="form-label" style="font-size:11px;margin-bottom:2px">С (начало)</label>
+                                <input type="datetime-local" class="form-input form-input-sm filter-time-from" style="font-size:11px">
+                            </div>
+                            <div>
+                                <label class="form-label" style="font-size:11px;margin-bottom:2px">По (конец)</label>
+                                <input type="datetime-local" class="form-input form-input-sm filter-time-to" style="font-size:11px">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="filter-card-footer">
+                        <button type="button" class="btn btn-ghost btn-sm filter-reset-btn">Сбросить</button>
+                        <button type="button" class="btn btn-primary btn-sm filter-apply-btn">Применить</button>
+                    </div>
+                </div>
+            </div>
+
+            <form method="get" style="display:inline;margin:0">
+                <button type="submit" class="btn btn-ghost btn-sm"><svg class="ui-icon ui-icon-sm"><use href="#icon-refresh"/></svg> Обновить</button>
+            </form>
+        </div>
+    </div>
+
+    @if (Model.MonitorStatus == DocumentControl.Application.Interfaces.StorageConnectionStatus.Disconnected)
+    {
+        <div class="alert alert-danger" style="margin:16px">
+            <div style="font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:6px"><svg class="ui-icon ui-icon-md"><use href="#icon-alert-triangle"/></svg> Ошибка связи с хранилищем</div>
+            <div style="font-size:13px">
+                Папка <code>@Model.WatchPath</code> в данный момент недоступна.
+                @if (!string.IsNullOrWhiteSpace(Model.LastErrorMessage))
+                {
+                    <span>(@Model.LastErrorMessage)</span>
+                }
+                Фоновая служба мониторинга автоматически пытается восстановить связь каждые 5 секунд.
+            </div>
+        </div>
+    }
+
+    @if (!Model.RecentChanges.Any())
+    {
+        <div class="empty-state">
+            <div><span class="app-icon app-icon-xl app-icon-radar"><svg><use href="#icon-radar"/></svg></span></div>
+            <p>Изменений в буфере нет.<br>
+               <span class="text-muted text-sm">Создайте или измените файл в отслеживаемой папке.</span>
+            </p>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrapper" style="border:none;border-radius:0">
+            <table class="dc-table" id="monitor-events-table">
+                <thead>
+                    <tr>
+                        <th style="width:80px">Время</th>
+                        <th style="width:100px">Событие</th>
+                        <th>Путь</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var change in Model.RecentChanges)
+                    {
+                        string badgeClass = change.ChangeType switch
+                        {
+                            "Created" => "badge-green",
+                            "Deleted" => "badge-red",
+                            "Renamed" => "badge-blue",
+                            _ => "badge-yellow"
+                        };
+                        <tr class="monitor-row"
+                            data-event-type="@change.ChangeType"
+                            data-event-time="@change.DetectedAt.ToUnixTimeMilliseconds()"
+                            data-event-path="@change.FullPath"
+                            data-event-oldpath="@change.OldFullPath">
+                            <td class="text-muted text-sm">
+                                @change.DetectedAt.ToLocalTime().ToString("HH:mm:ss")
+                            </td>
+                            <td>
+                                <span class="badge @badgeClass">@change.ChangeType</span>
+                            </td>
+                            <td>
+                                <span class="path-text">@change.FullPath</span>
+                                @if (!string.IsNullOrEmpty(change.OldFullPath))
+                                {
+                                    <div style="font-size:12px;margin-top:4px;color:var(--text-secondary)">
+                                        ← <span class="path-text">@change.OldFullPath</span>
+                                    </div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@section Scripts {
+<script>
+    document.addEventListener("DOMContentLoaded", () => {
+        new MonitorEventFilter({
+            tableId: "monitor-events-table",
+            triggerBtnId: "monitor-page-filter-btn",
+            popupId: "monitor-page-filter-popup",
+            badgeId: "monitor-page-filter-badge"
+        });
+    });
+</script>
+}

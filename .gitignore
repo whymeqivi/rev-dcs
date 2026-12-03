@@ -1,0 +1,68 @@
+# Build results, publish outputs and binaries
+bin/
+obj/
+publish/
+out/
+[Bb]uild/
+[Ll]og/
+[Ll]ogs/
+*.log
+msbuild.log
+build.log
+
+# Visual Studio, Rider & IDE files
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.slnLaunch.user
+.idea/
+.vscode/
+
+# Runtime data, backups and certs (root and both subprojects)
+/data/
+/backups/
+/certs/
+/DocumentControlSystem/data/
+/DocumentControlSystem/backups/
+/DocumentControlSystem/certs/
+/DocumentControlVerifier/data/
+/DocumentControlVerifier/backups/
+/DocumentControlVerifier/certs/
+
+# Keep C# Data/ source folders visible on case-insensitive filesystems (Windows/macOS)
+!**/src/**/Data/
+!**/src/**/Data/**
+
+# Secrets, Keys, Certificates and Databases
+**/tests/test_bd/
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+*.key
+*.pfx
+*.crt
+*.pem
+*.heartbeat
+
+# Environment secret files
+.env
+*.env
+
+# Test results, backups and temp files
+TestResults/
+*.tmp
+*.bak
+*.orig
+[Tt]emp/
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,227 @@
+@page "/audit"
+@model DocumentControl.Web.Pages.Audit.IndexModel
+@{
+    ViewData["Title"] = "Журнал действий пользователей";
+    ViewData["ActivePage"] = "Audit";
+
+    string ActionBadgeClass(string action) => action switch
+    {
+        "Login"              => "badge-green",
+        "Logout"             => "badge-gray",
+        "LoginFailed"        => "badge-red",
+        "RegisterPackage"    => "badge-green",
+        "RegisterVersion"    => "badge-green",
+        "BatchRegister"      => "badge-blue",
+        "CancelVersion"      => "badge-red",
+        "DeleteVersion"      => "badge-red",
+        "UpdateVersionNote"  => "badge-blue",
+        "UpdatePackageNote"  => "badge-blue",
+        "CreateBackup"       => "badge-green",
+        "RestoreSettings"    => "badge-yellow",
+        "DeleteBackup"       => "badge-red",
+        "CreateUser"         => "badge-green",
+        "ChangeUserRole"     => "badge-yellow",
+        "ResetPassword"      => "badge-yellow",
+        "EnableNode"         => "badge-green",
+        "DisableNode"        => "badge-yellow",
+        "FullResyncNode"     => "badge-blue",
+        "SaveStampSettings"  => "badge-blue",
+        "SaveWorkerSettings" => "badge-blue",
+        "SaveAuditSettings"  => "badge-blue",
+        _                    => "badge-gray"
+    };
+
+    (string Icon, string Label) ActionDisplayInfo(string action) => action switch
+    {
+        "Login"              => ("icon-key", "Вход в систему"),
+        "Logout"             => ("icon-logout", "Выход"),
+        "LoginFailed"        => ("icon-ban", "Ошибка входа"),
+        "RegisterPackage"    => ("icon-package", "Регистрация комплекта"),
+        "RegisterVersion"    => ("icon-version", "Регистрация версии"),
+        "BatchRegister"      => ("icon-batch", "Пакетная регистрация"),
+        "CancelVersion"      => ("icon-ban", "Отзыв версии"),
+        "DeleteVersion"      => ("icon-trash", "Удаление версии"),
+        "UpdateVersionNote"  => ("icon-edit", "Прим. к версии"),
+        "UpdatePackageNote"  => ("icon-edit", "Прим. к комплекту"),
+        "CreateBackup"       => ("icon-save", "Резервная копия"),
+        "RestoreSettings"    => ("icon-refresh", "Восстановление настроек"),
+        "DeleteBackup"       => ("icon-trash", "Удаление архива"),
+        "CreateUser"         => ("icon-user", "Создание пользователя"),
+        "ChangeUserRole"     => ("icon-shield", "Смена роли"),
+        "ResetPassword"      => ("icon-key", "Сброс пароля"),
+        "EnableNode"         => ("icon-check-circle", "Включение ноды"),
+        "DisableNode"        => ("icon-pause", "Отключение ноды"),
+        "FullResyncNode"     => ("icon-refresh", "Синхронизация ноды"),
+        "SaveStampSettings"  => ("icon-settings", "Настройки штампа"),
+        "SaveWorkerSettings" => ("icon-settings", "Настройки воркера"),
+        "SaveAuditSettings"  => ("icon-settings", "Настройки аудита"),
+        _                    => ("icon-info", action)
+    };
+
+    string RoleBadgeClass(string role) => role switch
+    {
+        "Administrator" => "badge-red",
+        "Editor"        => "badge-blue",
+        _               => "badge-gray"
+    };
+}
+
+<div class="card mb-4">
+    <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+        <div>
+            <div class="card-title" style="display:flex;align-items:center;gap:8px">
+                <svg class="ui-icon ui-icon-md ui-icon-blue"><use href="#icon-clipboard"/></svg>
+                <span>Журнал действий пользователей (user_actions.log)</span>
+            </div>
+            <div class="text-muted text-sm" style="margin-top:4px">
+                Аудит событий безопасности, авторизации, управления версиями чертежей и конфигурацией системы.
+            </div>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <span class="badge @(Model.IsEnabled ? "badge-green" : "badge-gray")" style="font-size:12px;padding:6px 12px;display:inline-flex;align-items:center;gap:6px">
+                <span class="status-dot @(Model.IsEnabled ? "status-dot-green" : "status-dot-muted")"></span>
+                @(Model.IsEnabled ? "Логирование активно" : "Логирование отключено")
+            </span>
+            <a asp-page="/Audit/Index" asp-page-handler="DownloadLog" class="btn btn-sm btn-ghost" title="Скачать актуальный файл user_actions.log">
+                <svg class="ui-icon ui-icon-sm"><use href="#icon-download"/></svg> Скачать лог
+            </a>
+            @if (Model.IsAdmin)
+            {
+                <a href="/settings#system" class="btn btn-sm btn-ghost" title="Перейти в параметры аудита">
+                    <svg class="ui-icon ui-icon-sm"><use href="#icon-settings"/></svg> Настройки аудита
+                </a>
+            }
+        </div>
+    </div>
+
+    @if (!Model.IsEnabled)
+    {
+        <div class="alert alert-warning" style="margin:0 20px 16px 20px;display:flex;align-items:center;gap:8px">
+            <svg class="ui-icon ui-icon-md ui-icon-amber"><use href="#icon-alert-triangle"/></svg>
+            <div>
+                <strong>Внимание:</strong> Ведение отдельного журнала действий в данный момент отключено. Запись новых событий в <code>user_actions.log</code> приостановлена.
+                @if (Model.IsAdmin)
+                {
+                    <span>Включить запись можно во вкладке <a href="/settings#system">Настройки → Система и воркер</a>.</span>
+                }
+            </div>
+        </div>
+    }
+
+    <!-- Поиск и фильтрация -->
+    <div style="padding:16px 20px;border-bottom:1px solid var(--border-color);background:var(--bg-subtle)">
+        <form method="get" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+            <div style="flex-grow:1;min-width:220px">
+                <input type="text" name="search" class="form-control form-control-sm" placeholder="Поиск по имени, роли, действию, объекту или IP..." value="@Model.Search" />
+            </div>
+            <div style="min-width:180px">
+                <select name="actionFilter" class="form-control form-control-sm">
+                    <option value="">Все виды действий</option>
+                    <option value="Login" selected="@(Model.ActionFilter == "Login")">Вход в систему</option>
+                    <option value="Logout" selected="@(Model.ActionFilter == "Logout")">Выход</option>
+                    <option value="LoginFailed" selected="@(Model.ActionFilter == "LoginFailed")">Ошибка входа</option>
+                    <option value="RegisterPackage" selected="@(Model.ActionFilter == "RegisterPackage")">Регистрация комплекта</option>
+                    <option value="RegisterVersion" selected="@(Model.ActionFilter == "RegisterVersion")">Регистрация версии</option>
+                    <option value="BatchRegister" selected="@(Model.ActionFilter == "BatchRegister")">Пакетная регистрация</option>
+                    <option value="UpdatePackageNote" selected="@(Model.ActionFilter == "UpdatePackageNote")">Прим. к комплекту</option>
+                    <option value="UpdateVersionNote" selected="@(Model.ActionFilter == "UpdateVersionNote")">Прим. к версии</option>
+                    <option value="CancelVersion" selected="@(Model.ActionFilter == "CancelVersion")">Отзыв версии</option>
+                    <option value="DeleteVersion" selected="@(Model.ActionFilter == "DeleteVersion")">Удаление версии</option>
+                    <option value="CreateUser" selected="@(Model.ActionFilter == "CreateUser")">Создание пользователя</option>
+                    <option value="ChangeUserRole" selected="@(Model.ActionFilter == "ChangeUserRole")">Смена роли</option>
+                    <option value="ResetPassword" selected="@(Model.ActionFilter == "ResetPassword")">Сброс пароля</option>
+                    <option value="CreateBackup" selected="@(Model.ActionFilter == "CreateBackup")">Резервная копия</option>
+                    <option value="RestoreSettings" selected="@(Model.ActionFilter == "RestoreSettings")">Восстановление настроек</option>
+                    <option value="EnableNode" selected="@(Model.ActionFilter == "EnableNode")">Включение ноды</option>
+                    <option value="DisableNode" selected="@(Model.ActionFilter == "DisableNode")">Отключение ноды</option>
+                </select>
+            </div>
+            <button type="submit" class="btn btn-sm btn-primary"><svg class="ui-icon ui-icon-sm"><use href="#icon-search"/></svg> Применить</button>
+            @if (!string.IsNullOrEmpty(Model.Search) || !string.IsNullOrEmpty(Model.ActionFilter))
+            {
+                <a href="/audit" class="btn btn-sm btn-ghost">Сбросить</a>
+            }
+        </form>
+    </div>
+
+    @if (!Model.Events.Any())
+    {
+        <div class="empty-state" style="padding:48px 20px">
+            <div style="margin-bottom:12px;color:var(--text-muted)"><svg class="ui-icon ui-icon-xl"><use href="#icon-clipboard"/></svg></div>
+            <div class="fw-bold">События не найдены</div>
+            <div class="text-muted text-sm" style="margin-top:4px">
+                @if (!string.IsNullOrEmpty(Model.Search) || !string.IsNullOrEmpty(Model.ActionFilter))
+                {
+                    <text>По заданному фильтру нет подходящих записей аудита.</text>
+                }
+                else
+                {
+                    <text>В журнале пока нет зафиксированных действий пользователей.</text>
+                }
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrapper">
+            <table class="dc-table">
+                <thead>
+                    <tr>
+                        <th style="min-width:140px">Время</th>
+                        <th>Пользователь</th>
+                        <th>Действие</th>
+                        <th>Объект</th>
+                        <th>Подробности</th>
+                        <th>IP-адрес</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var ev in Model.Events)
+                    {
+                        <tr>
+                            <td class="text-sm font-monospace" style="white-space:nowrap" title="@ev.TimestampUtc.ToString("O")">
+                                @ev.TimestampUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")
+                            </td>
+                            <td>
+                                <div style="display:flex;align-items:center;gap:6px">
+                                    <span class="fw-bold">@ev.Username</span>
+                                    <span class="badge @RoleBadgeClass(ev.Role)" style="font-size:10px;padding:1px 6px">@ev.Role</span>
+                                </div>
+                            </td>
+                            <td>
+                                @{ var info = ActionDisplayInfo(ev.Action); }
+                                <span class="badge @ActionBadgeClass(ev.Action)" style="display:inline-flex;align-items:center;gap:5px">
+                                    <svg class="ui-icon ui-icon-sm"><use href="#@info.Icon"/></svg>
+                                    <span>@info.Label</span>
+                                </span>
+                            </td>
+                            <td class="text-sm">
+                                @if (!string.IsNullOrEmpty(ev.Target))
+                                {
+                                    <code>@ev.Target</code>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </td>
+                            <td class="text-sm">
+                                @if (ev.Success)
+                                {
+                                    <span>@(ev.Details ?? "—")</span>
+                                }
+                                else
+                                {
+                                    <span style="color:var(--accent-red);display:inline-flex;align-items:center;gap:5px"><svg class="ui-icon ui-icon-sm"><use href="#icon-alert-triangle"/></svg> @(ev.Details ?? "Ошибка выполнения")</span>
+                                }
+                            </td>
+                            <td class="text-sm font-monospace text-muted">
+                                @(string.IsNullOrWhiteSpace(ev.IpAddress) ? "local" : ev.IpAddress)
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

@@ -1,0 +1,78 @@
+# ==============================================================================
+# DocumentControlVerifier — Systemd Service Unit File
+#
+# ПАСПОРТ СЛУЖБЫ:
+# Назначение: Управление жизненным циклом фоновой службы на Linux (Debian, Ubuntu, RHEL).
+# Интеграция: Type=notify через Microsoft.Extensions.Hosting.Systemd (sd_notify).
+#
+# БЕЗОПАСНОСТЬ И ПЕСОЧНИЦА (Systemd Hardening по стандартам CIS / NIST):
+# 1. Запуск от непривилегированного пользователя: User=dcs-verifier (не root!).
+# 2. ProtectSystem=strict: вся файловая система монтируется в режиме Read-Only.
+# 3. ReadWritePaths: запись разрешена строго в 3 изолированные директории:
+#    - /var/lib/dcs-verifier (файл SQLite БД public_registry.db)
+#    - /var/log/dcs-verifier (логи Serilog verifier-.log)
+#    - /run/dcs-verifier     (файл сокета dcs-verifier.sock)
+# 4. NoNewPrivileges=true: запрет эскалации привилегий через SUID/SGID.
+# 5. PrivateTmp=true: изолированное пространство /tmp, недоступное другим процессам.
+# 6. ProtectHome=true: полный запрет доступа к /home и /root.
+# 7. ProtectKernelModules=true / ProtectKernelTunables=true: запрет модификации ядра.
+# ==============================================================================
+
+[Unit]
+Description=DocumentControl Verifier Public Service
+After=network.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=dcs-verifier
+Group=dcs-verifier
+
+# Рабочая директория и бинарный файл
+WorkingDirectory=/opt/dcs-verifier
+ExecStart=/opt/dcs-verifier/DocumentControl.Verifier
+
+# Переменные окружения службы (явные абсолютные пути для совместимости с ProtectSystem=strict)
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1
+Environment=DOTNET_PRINT_TELEMETRY_MESSAGE=0
+Environment=Database__Path=/var/lib/dcs-verifier/public_registry.db
+Environment=Serilog__WriteTo__1__Args__path=/var/log/dcs-verifier/verifier-.log
+
+# Опциональный env-файл с публичным ключом Ed25519 (DCS_PUBLIC_KEY) и токенами маршрутов
+# (DCS_SYNC_ROUTE_TOKEN, DCS_HEALTH_ROUTE_TOKEN)
+EnvironmentFile=-/etc/dcs-verifier/dcs-verifier.env
+
+# Автоматическое создание системных директорий с нужными правами
+RuntimeDirectory=dcs-verifier
+RuntimeDirectoryMode=0755
+StateDirectory=dcs-verifier
+StateDirectoryMode=0750
+LogsDirectory=dcs-verifier
+LogsDirectoryMode=0750
+
+# Перезапуск при сбоях
+Restart=always
+RestartSec=5s
+KillMode=mixed
+TimeoutStopSec=20s
+
+# ── Харденинг и изоляция песочницы (Zero-Trust Sandbox) ───────
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+PrivateDevices=true
+
+# Ограничение прав на запись только целевыми путями службы
+ReadWritePaths=/var/lib/dcs-verifier /var/log/dcs-verifier /run/dcs-verifier
+
+[Install]
+WantedBy=multi-user.target

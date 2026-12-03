@@ -1,0 +1,33 @@
+[
+  {
+    "Name": "Web + Worker (Full System)",
+    "Projects": [
+      {
+        "Path": "src\\DocumentControl.Web\\DocumentControl.Web.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "src\\DocumentControl.Worker\\DocumentControl.Worker.csproj",
+        "Action": "Start"
+      }
+    ]
+  },
+  {
+    "Name": "Web Panel Only",
+    "Projects": [
+      {
+        "Path": "src\\DocumentControl.Web\\DocumentControl.Web.csproj",
+        "Action": "Start"
+      }
+    ]
+  },
+  {
+    "Name": "Configurator (Console)",
+    "Projects": [
+      {
+        "Path": "tools\\DocumentControl.Configurator\\DocumentControl.Configurator.csproj",
+        "Action": "StartWithoutDebugging"
+      }
+    ]
+  }
+]

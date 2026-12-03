@@ -1,0 +1,20 @@
+@page "/access-denied"
+@{
+    ViewData["Title"] = "Доступ ограничен";
+}
+
+<div class="card" style="max-width:560px;margin:40px auto;text-align:center;padding:32px 24px">
+    <div style="margin-bottom:12px;color:var(--text-muted)"><svg class="ui-icon ui-icon-xl"><use href="#icon-lock"/></svg></div>
+    <h2 style="font-size:20px;font-weight:700;margin-bottom:8px">Недостаточно прав доступа</h2>
+    <p class="text-muted" style="margin-bottom:20px;line-height:1.5">
+        Ваша текущая роль (<strong>@(User.Claims.FirstOrDefault(c => c.Type == System.Security.Claims.ClaimTypes.Role)?.Value ?? "Гость")</strong>)
+        не позволяет открыть запрошенный раздел или выполнить данную операцию.
+    </p>
+    <div style="display:flex;justify-content:center;gap:12px">
+        <a href="/packages" class="btn btn-primary">Перейти в Реестр (/packages)</a>
+        @if (!User.IsInRole(DocumentControl.Application.Security.RbacPolicies.RoleGuest))
+        {
+            <a href="/dashboard" class="btn btn-ghost">Панель управления</a>
+        }
+    </div>
+</div>

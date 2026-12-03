@@ -1,0 +1,46 @@
+@page "/error"
+@model DocumentControl.Verifier.Pages.ErrorModel
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+@{
+    ViewData["Title"] = "Ошибка";
+    var uiOptions = new DocumentControl.Verifier.Services.VerifierUiOptions(Configuration);
+}
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>@ViewData["Title"]</title>
+    <link rel="icon" type="image/svg+xml" href="~/favicon.svg" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <div class="page-wrapper">
+        <header class="site-header">
+            <a href="/" class="back-link" aria-label="На главную">← На главную</a>
+            <span class="site-title"><span class="site-title-accent">rev</span>-dcs · Реестр версий документов</span>
+        </header>
+        <main>
+            <div class="not-found-card">
+                <span class="not-found-icon" aria-hidden="true">
+                    <svg class="icon-svg icon-svg--error" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <line x1="12" y1="8" x2="12" y2="12"></line>
+                        <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                    </svg>
+                </span>
+                <h1 class="not-found-title">Ошибка сервера</h1>
+                <p class="not-found-msg">
+                    Произошла внутренняя ошибка. Попробуйте позже или обратитесь в проектный отдел.
+                </p>
+                <a href="/" class="btn-back">← На главную</a>
+            </div>
+        </main>
+        <footer class="site-footer">
+            @uiOptions.FooterText
+        </footer>
+    </div>
+</body>
+</html>

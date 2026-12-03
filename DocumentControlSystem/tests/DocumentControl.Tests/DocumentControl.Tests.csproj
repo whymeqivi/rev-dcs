@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Test Framework & Runner -->
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+
+    <!-- ASP.NET Core In-Memory Test Server & WebApplicationFactory -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="8.0.10" />
+
+    <!-- Code Coverage Collector -->
+    <PackageReference Include="coverlet.collector" Version="6.0.4">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+
+    <!-- DCS Infrastructure Support Packages -->
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.10" />
+    <PackageReference Include="System.IO.FileSystem.AccessControl" Version="5.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- DCS Master Project References -->
+    <ProjectReference Include="..\..\src\DocumentControl.Domain\DocumentControl.Domain.csproj" />
+    <ProjectReference Include="..\..\src\DocumentControl.Application\DocumentControl.Application.csproj" />
+    <ProjectReference Include="..\..\src\DocumentControl.Infrastructure\DocumentControl.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\DocumentControl.Worker\DocumentControl.Worker.csproj" />
+    <ProjectReference Include="..\..\src\DocumentControl.Web\DocumentControl.Web.csproj" />
+
+    <!-- Verifier Edge Project Reference (for End-to-End Integration Testing) -->
+    <ProjectReference Include="..\..\..\DocumentControlVerifier\src\DocumentControl.Verifier\DocumentControl.Verifier.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Global Usings -->
+    <Using Include="Xunit" />
+    <Using Include="DocumentControl.Application.Configuration" />
+  </ItemGroup>
+
+</Project>

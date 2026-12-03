@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DocumentControl.Web/DocumentControl.Web.csproj" />
+    <Project Path="src/DocumentControl.Worker/DocumentControl.Worker.csproj" />
+    <Project Path="src/DocumentControl.Domain/DocumentControl.Domain.csproj" />
+    <Project Path="src/DocumentControl.Application/DocumentControl.Application.csproj" />
+    <Project Path="src/DocumentControl.Infrastructure/DocumentControl.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/DocumentControl.Configurator/DocumentControl.Configurator.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DocumentControl.Tests/DocumentControl.Tests.csproj" />
+  </Folder>
+</Solution>

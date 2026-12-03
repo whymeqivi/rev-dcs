@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/deploy/">
+    <File Path="deploy/nginx/dcs-verifier.conf" />
+    <File Path="deploy/systemd/dcs-verifier.service" />
+    <File Path="deploy/linux/install.sh" />
+    <File Path="deploy/linux/update.sh" />
+    <File Path="deploy/windows/install-service.ps1" />
+    <File Path="deploy/windows/uninstall-service.ps1" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/DocumentControl.Verifier/DocumentControl.Verifier.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DocumentControl.Verifier.Tests/DocumentControl.Verifier.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/DocumentControl.Verifier.Configurator/DocumentControl.Verifier.Configurator.csproj" />
+  </Folder>
+</Solution>

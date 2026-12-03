@@ -1,0 +1,1047 @@
+<!-- Source copy located in repository under docs/ -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>DocumentControlSystem — Architecture & Verification Diagrams (A3 Landscape)</title>
+  <style>
+    /* ─── RESET & TYPOGRAPHY ─── */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: #0b1120;
+      color: #1e293b;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ─── SCREEN TOOLBAR (HIDDEN IN PRINT) ─── */
+    .screen-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 9999;
+      background: #0f172a;
+      border-bottom: 1px solid #1e293b;
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #f8fafc;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+    .screen-toolbar h1 {
+      font-size: 16px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .screen-toolbar .badge {
+      background: #0284c7;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 4px;
+      letter-spacing: 0.5px;
+    }
+    .screen-toolbar .nav-links {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+    .screen-toolbar a {
+      color: #94a3b8;
+      text-decoration: none;
+      font-size: 13px;
+      padding: 6px 12px;
+      border-radius: 6px;
+      transition: all 0.2s;
+    }
+    .screen-toolbar a:hover {
+      background: #1e293b;
+      color: #f8fafc;
+    }
+    .btn-print {
+      background: #2563eb;
+      color: #ffffff;
+      border: none;
+      padding: 8px 18px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 2px 6px rgba(37,99,235,0.4);
+      transition: background 0.2s;
+    }
+    .btn-print:hover {
+      background: #1d4ed8;
+    }
+
+    /* ─── A3 SHEET CONTAINER ─── */
+    .sheet-wrapper {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 32px;
+    }
+    .sheet {
+      width: 420mm;
+      height: 297mm;
+      background: #ffffff;
+      padding: 12mm 14mm;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      border-radius: 4px;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+      page-break-after: always;
+      break-after: page;
+    }
+
+    /* ─── SHEET HEADER & TITLE BLOCK ─── */
+    .sheet-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 2px solid #0f172a;
+      padding-bottom: 8px;
+      margin-bottom: 12px;
+    }
+    .sheet-title-group h2 {
+      font-size: 20px;
+      font-weight: 800;
+      color: #0f172a;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .sheet-title-group p {
+      font-size: 12px;
+      color: #475569;
+      margin-top: 2px;
+    }
+    .meta-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 4px 10px;
+      background: #f8fafc;
+      text-align: right;
+      font-size: 11px;
+      color: #334155;
+    }
+    .meta-box strong {
+      color: #0f172a;
+    }
+
+    /* ─── SHEET CONTENT AREA ─── */
+    .sheet-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    /* ─── SHEET FOOTER / ENGINEERING BANNER ─── */
+    .sheet-footer {
+      border-top: 1px solid #cbd5e1;
+      padding-top: 6px;
+      margin-top: 10px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: #64748b;
+    }
+
+    /* ─── COLOR PALETTE (CALM, ENGINEERING) ─── */
+    .gate-diamond {
+      background: #eef2ff;
+      border: 1.5px solid #4338ca;
+      color: #312e81;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      text-align: center;
+    }
+    .pass-tag {
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #10b981;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .fail-tag {
+      background: #fff1f2;
+      color: #9f1239;
+      border: 1px solid #f43f5e;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .warn-tag {
+      background: #fffbeb;
+      color: #92400e;
+      border: 1px solid #f59e0b;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    /* ─── PRINT OPTIMIZATIONS ─── */
+    @media print {
+      body {
+        background: #ffffff !important;
+        padding: 0 !important;
+      }
+      .screen-toolbar {
+        display: none !important;
+      }
+      .sheet-wrapper {
+        padding: 0 !important;
+        gap: 0 !important;
+      }
+      .sheet {
+        width: 100% !important;
+        height: 100vh !important;
+        max-height: 297mm !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        margin: 0 !important;
+        padding: 10mm 12mm !important;
+        page-break-after: always !important;
+        break-after: page !important;
+      }
+      @page {
+        size: A3 landscape;
+        margin: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ─── TOP TOOLBAR (SCREEN ONLY) ─── -->
+  <div class="screen-toolbar">
+    <h1>
+      <span>DocumentControlSystem</span>
+      <span class="badge">A3 LANDSCAPE PRINTS</span>
+    </h1>
+    <div class="nav-links">
+      <a href="#diagram1">1. Registration Verification Logic</a>
+      <a href="#diagram2">2. Admin vs Public Server Interaction</a>
+      <a href="#diagram3">3. Public Server Components</a>
+    </div>
+    <button class="btn-print" onclick="window.print()">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6z"/></svg>
+      Print All Diagrams (A3)
+    </button>
+  </div>
+
+  <div class="sheet-wrapper">
+
+    <!-- ========================================================================================= -->
+    <!-- SHEET 1: LOGICAL SCHEME OF ALL REGISTRATION CHECKS (WEB + WORKER)                          -->
+    <!-- ========================================================================================= -->
+    <section class="sheet" id="diagram1">
+      <div class="sheet-header">
+        <div class="sheet-title-group">
+          <h2>Sheet 01 // Comprehensive Registration Verification Logic</h2>
+          <p>End-to-End Decision Flow for Document Packages and Versions across Web Application &amp; Background Worker</p>
+        </div>
+        <div class="meta-box">
+          <div>Standard: <strong>A3 Landscape (420 x 297 mm)</strong></div>
+          <div>Target System: <strong>DocumentControlSystem v2.0</strong></div>
+          <div>Authority: <strong>Database &amp; Strict Hierarchy (No manifest.json)</strong></div>
+        </div>
+      </div>
+
+      <div class="sheet-body">
+        <svg viewBox="0 0 1480 840" style="width:100%; height:100%; font-family:inherit;">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#475569" />
+            </marker>
+            <marker id="arrow-emerald" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#059669" />
+            </marker>
+            <marker id="arrow-rose" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#be123c" />
+            </marker>
+            <marker id="arrow-blue" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#2563eb" />
+            </marker>
+
+            <linearGradient id="swimlane-web" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#f8fafc" />
+              <stop offset="100%" stop-color="#f1f5f9" />
+            </linearGradient>
+            <linearGradient id="swimlane-worker" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#f0f9ff" />
+              <stop offset="100%" stop-color="#e0f2fe" />
+            </linearGradient>
+            <linearGradient id="db-grad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#f5f3ff" />
+              <stop offset="100%" stop-color="#ede9fe" />
+            </linearGradient>
+          </defs>
+
+          <!-- ─── SWIMLANES BACKGROUND ─── -->
+          <!-- Web Stage (Top 430px) -->
+          <rect x="20" y="10" width="1440" height="430" rx="8" fill="url(#swimlane-web)" stroke="#cbd5e1" stroke-width="1.5" />
+          <rect x="20" y="10" width="40" height="430" rx="8" fill="#0f172a" />
+          <text x="-225" y="34" transform="rotate(-90)" fill="#f8fafc" font-size="12" font-weight="700" letter-spacing="1">STAGE 1: WEB API &amp; IN-MEMORY PRE-VALIDATION</text>
+
+          <!-- Worker Stage (Bottom 370px) -->
+          <rect x="20" y="460" width="1440" height="370" rx="8" fill="url(#swimlane-worker)" stroke="#bae6fd" stroke-width="1.5" />
+          <rect x="20" y="460" width="40" height="370" rx="8" fill="#0369a1" />
+          <text x="-645" y="34" transform="rotate(-90)" fill="#f8fafc" font-size="12" font-weight="700" letter-spacing="1">STAGE 2: ASYNCHRONOUS WORKER PROCESSING</text>
+
+          <!-- ─── PHASE COLUMNS (LABELS) ─── -->
+          <text x="80" y="34" fill="#334155" font-size="11" font-weight="700">1. INPUT &amp; PATH SANITIZATION</text>
+          <line x1="330" y1="20" x2="330" y2="430" stroke="#cbd5e1" stroke-dasharray="4 4" />
+
+          <text x="345" y="34" fill="#334155" font-size="11" font-weight="700">2. SYSTEM &amp; ROOT BOUNDARY GATES</text>
+          <line x1="620" y1="20" x2="620" y2="430" stroke="#cbd5e1" stroke-dasharray="4 4" />
+
+          <text x="635" y="34" fill="#334155" font-size="11" font-weight="700">3. DB STATE &amp; HIERARCHY VALIDATION</text>
+          <line x1="970" y1="20" x2="970" y2="430" stroke="#cbd5e1" stroke-dasharray="4 4" />
+
+          <text x="985" y="34" fill="#334155" font-size="11" font-weight="700">4. DISK READINESS &amp; SIZE GUARD</text>
+          <line x1="1260" y1="20" x2="1260" y2="430" stroke="#cbd5e1" stroke-dasharray="4 4" />
+
+          <text x="1275" y="34" fill="#334155" font-size="11" font-weight="700">5. DB QUEUE</text>
+
+          <!-- ─── REJECTION DUMP TANK (SHARED) ─── -->
+          <rect x="420" y="385" width="480" height="42" rx="5" fill="#fff1f2" stroke="#f43f5e" stroke-width="1.5" />
+          <text x="435" y="405" fill="#9f1239" font-size="11" font-weight="700">HTTP 400 / Result.Failure (User Feedback in UI)</text>
+          <text x="435" y="419" fill="#e11d48" font-size="10">Explicit reason returned to Browser via TempData or JSON. Zero DB modification.</text>
+
+          <!-- ==================== STAGE 1: WEB PIPELINE ==================== -->
+
+          <!-- ENTRYPOINT 1: USER REQUEST -->
+          <rect x="75" y="60" width="130" height="50" rx="6" fill="#1e293b" />
+          <text x="140" y="82" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">Register Request</text>
+          <text x="140" y="98" fill="#94a3b8" font-size="9" text-anchor="middle">UI Form or Batch POST</text>
+
+          <!-- FLOW ARROW TO PATH VALIDATOR -->
+          <line x1="205" y1="85" x2="225" y2="85" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+
+          <!-- BOX: IPathValidator -->
+          <rect x="225" y="50" width="95" height="120" rx="6" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" />
+          <text x="272" y="70" fill="#0f172a" font-size="10" font-weight="700" text-anchor="middle">PathValidator</text>
+          <text x="272" y="85" fill="#475569" font-size="8.5" text-anchor="middle">• Not empty/whitespace</text>
+          <text x="272" y="98" fill="#475569" font-size="8.5" text-anchor="middle">• No traversal ('..')</text>
+          <text x="272" y="111" fill="#475569" font-size="8.5" text-anchor="middle">• Length &lt; Max (260)</text>
+          <text x="272" y="124" fill="#475569" font-size="8.5" text-anchor="middle">• In AllowedRoots whitelist</text>
+          <text x="272" y="137" fill="#475569" font-size="8.5" text-anchor="middle">• NormalizePath()</text>
+
+          <!-- Arrow from PathValidator to Gate 1 -->
+          <line x1="320" y1="85" x2="350" y2="85" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+
+          <!-- GATE 1: OUTPUT ROOT & _output ISOLATION -->
+          <rect x="350" y="55" width="115" height="60" rx="6" fill="#eef2ff" stroke="#4338ca" stroke-width="1.5" />
+          <text x="407" y="75" fill="#312e81" font-size="10" font-weight="700" text-anchor="middle">Output Guard</text>
+          <text x="407" y="90" fill="#475569" font-size="8.5" text-anchor="middle">Inside OutputRoot or</text>
+          <text x="407" y="103" fill="#475569" font-size="8.5" text-anchor="middle">contains '_output'?</text>
+
+          <!-- Reject from Gate 1 -->
+          <path d="M 407 115 L 407 385" fill="none" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arrow-rose)" />
+          <text x="412" y="160" fill="#be123c" font-size="8.5" font-weight="700">YES (Reject)</text>
+
+          <!-- Pass from Gate 1 to Gate 2 -->
+          <line x1="465" y1="85" x2="490" y2="85" stroke="#059669" stroke-width="2" marker-end="url(#arrow-emerald)" />
+          <text x="468" y="77" fill="#059669" font-size="8.5" font-weight="700">NO</text>
+
+          <!-- GATE 2: ROOT WATCH/SOURCE PATH GUARD -->
+          <rect x="490" y="55" width="115" height="60" rx="6" fill="#eef2ff" stroke="#4338ca" stroke-width="1.5" />
+          <text x="547" y="75" fill="#312e81" font-size="10" font-weight="700" text-anchor="middle">Root Path Guard</text>
+          <text x="547" y="90" fill="#475569" font-size="8.5" text-anchor="middle">Target equals WatchPath</text>
+          <text x="547" y="103" fill="#475569" font-size="8.5" text-anchor="middle">or SourceRoot?</text>
+
+          <!-- Reject from Gate 2 -->
+          <path d="M 547 115 L 547 385" fill="none" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arrow-rose)" />
+          <text x="552" y="160" fill="#be123c" font-size="8.5" font-weight="700">YES (Reject root)</text>
+
+          <!-- Pass Gate 2 to Branch (Package vs Version) -->
+          <line x1="605" y1="85" x2="635" y2="85" stroke="#059669" stroke-width="2" marker-end="url(#arrow-emerald)" />
+          <text x="609" y="77" fill="#059669" font-size="8.5" font-weight="700">NO</text>
+
+          <!-- BRANCH JUNCTION -->
+          <circle cx="645" cy="85" r="4" fill="#0f172a" />
+          <!-- Branch A: Package Path (Upward) -->
+          <path d="M 645 85 L 645 70 L 665 70" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)" />
+          <text x="650" y="62" fill="#2563eb" font-size="9" font-weight="700">PACKAGE</text>
+
+          <!-- Branch B: Version Path (Downward) -->
+          <path d="M 645 85 L 645 220 L 665 220" fill="none" stroke="#0d9488" stroke-width="2" marker-end="url(#arrow)" />
+          <text x="650" y="212" fill="#0d9488" font-size="9" font-weight="700">VERSION</text>
+
+          <!-- ─── PACKAGE PATH GATES ─── -->
+          <!-- Pkg Gate 1: DB Existence & Status -->
+          <rect x="665" y="45" width="130" height="70" rx="6" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" />
+          <text x="730" y="63" fill="#0f172a" font-size="10" font-weight="700" text-anchor="middle">DB Package Check</text>
+          <text x="730" y="78" fill="#475569" font-size="8.5" text-anchor="middle">Exists in db.Packages?</text>
+          <text x="730" y="91" fill="#b45309" font-size="8" text-anchor="middle">If Error → ResetForRetry()</text>
+          <text x="730" y="103" fill="#be123c" font-size="8" text-anchor="middle">If Active/Queue → Reject</text>
+
+          <line x1="795" y1="70" x2="820" y2="70" stroke="#059669" stroke-width="2" marker-end="url(#arrow-emerald)" />
+          <text x="797" y="62" fill="#059669" font-size="8">New/Retry</text>
+
+          <!-- Pkg Gate 2: HierarchyValidationHelper -->
+          <rect x="820" y="45" width="140" height="75" rx="6" fill="#eef2ff" stroke="#4338ca" stroke-width="1.5" />
+          <text x="890" y="63" fill="#312e81" font-size="10" font-weight="700" text-anchor="middle">Hierarchy Validator</text>
+          <text x="890" y="78" fill="#475569" font-size="8.5" text-anchor="middle">• No nested packages</text>
+          <text x="890" y="90" fill="#475569" font-size="8.5" text-anchor="middle">• Package cannot contain pkg</text>
+          <text x="890" y="102" fill="#475569" font-size="8.5" text-anchor="middle">• Not inside existing version</text>
+
+          <path d="M 890 120 L 890 385" fill="none" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arrow-rose)" />
+          <text x="895" y="150" fill="#be123c" font-size="8">Hierarchy Collision</text>
+
+          <!-- ─── VERSION PATH GATES ─── -->
+          <!-- Ver Gate 1: Parent Package Resolve -->
+          <rect x="665" y="185" width="135" height="75" rx="6" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" />
+          <text x="732" y="203" fill="#0f172a" font-size="10" font-weight="700" text-anchor="middle">Parent Pkg Resolve</text>
+          <text x="732" y="218" fill="#475569" font-size="8.5" text-anchor="middle">Parent dir registered in DB</text>
+          <text x="732" y="230" fill="#475569" font-size="8.5" text-anchor="middle">or co-registered in Batch?</text>
+          <text x="732" y="244" fill="#059669" font-size="8" text-anchor="middle">Co-op: WillSucceed after Pkg</text>
+
+          <path d="M 732 260 L 732 385" fill="none" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arrow-rose)" />
+          <text x="736" y="300" fill="#be123c" font-size="8">Orphan (No Pkg)</text>
+
+          <line x1="800" y1="220" x2="820" y2="220" stroke="#059669" stroke-width="2" marker-end="url(#arrow-emerald)" />
+          <text x="803" y="212" fill="#059669" font-size="8">Parent Found</text>
+
+          <!-- Ver Gate 2: Strict Version Anti-Nesting & Duplicates -->
+          <rect x="820" y="185" width="140" height="75" rx="6" fill="#eef2ff" stroke="#4338ca" stroke-width="1.5" />
+          <text x="890" y="203" fill="#312e81" font-size="10" font-weight="700" text-anchor="middle">Version Hierarchy Gate</text>
+          <text x="890" y="218" fill="#475569" font-size="8.5" text-anchor="middle">• Direct child of package root</text>
+          <text x="890" y="230" fill="#475569" font-size="8.5" text-anchor="middle">• Not inside another version</text>
+          <text x="890" y="243" fill="#475569" font-size="8.5" text-anchor="middle">• No duplicate name in pkg</text>
+
+          <path d="M 890 260 L 890 385" fill="none" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arrow-rose)" />
+
+          <!-- Convergence to Disk Readiness Gate -->
+          <path d="M 960 82 L 985 82 L 985 140 L 1000 140" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#arrow-emerald)" />
+          <path d="M 960 220 L 985 220 L 985 155 L 1000 155" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#arrow-emerald)" />
+
+          <!-- GATE 4: FileReadinessHelper & SIZE LIMIT -->
+          <rect x="1000" y="100" width="125" height="100" rx="6" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" />
+          <text x="1062" y="118" fill="#0f172a" font-size="10" font-weight="700" text-anchor="middle">FileReadinessHelper</text>
+          <text x="1062" y="133" fill="#475569" font-size="8.5" text-anchor="middle">• Target exists on disk</text>
+          <text x="1062" y="146" fill="#475569" font-size="8.5" text-anchor="middle">• Quiet Window &gt; 3 sec</text>
+          <text x="1062" y="159" fill="#475569" font-size="8.5" text-anchor="middle">• No active file lock</text>
+          <text x="1062" y="172" fill="#475569" font-size="8.5" text-anchor="middle">• MaxFiles ≤ 30, Timeout 1.5s</text>
+          <text x="1062" y="185" fill="#475569" font-size="8.5" text-anchor="middle">• Size &lt; MaxMb (Early break)</text>
+
+          <path d="M 1062 200 L 1062 385" fill="none" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arrow-rose)" />
+          <text x="1067" y="300" fill="#be123c" font-size="8">Locked / &gt;100MB</text>
+
+          <!-- PASS TO QUEUE IN DB -->
+          <line x1="1125" y1="148" x2="1280" y2="148" stroke="#059669" stroke-width="2.5" marker-end="url(#arrow-emerald)" />
+          <text x="1150" y="140" fill="#059669" font-size="9" font-weight="700">ALL VALIDATIONS PASSED</text>
+
+          <!-- DATABASE CYLINDER (SHARED EF CORE SQLITE) -->
+          <rect x="1280" y="110" width="160" height="280" rx="10" fill="url(#db-grad)" stroke="#6366f1" stroke-width="2" />
+          <ellipse cx="1360" cy="110" rx="80" ry="12" fill="#ede9fe" stroke="#6366f1" stroke-width="2" />
+          <text x="1360" y="140" fill="#312e81" font-size="12" font-weight="800" text-anchor="middle">SQLITE DATABASE</text>
+          <text x="1360" y="156" fill="#4f46e5" font-size="9" font-weight="600" text-anchor="middle">Single Source of Truth</text>
+
+          <!-- Package Table representation in DB -->
+          <rect x="1295" y="170" width="130" height="85" rx="5" fill="#ffffff" stroke="#c7d2fe" />
+          <text x="1360" y="186" fill="#1e1b4b" font-size="10" font-weight="700" text-anchor="middle">Packages Table</text>
+          <text x="1305" y="202" fill="#475569" font-size="8.5">• FolderPath (Unique)</text>
+          <text x="1305" y="215" fill="#475569" font-size="8.5">• Name, CreatedAtUtc</text>
+          <text x="1305" y="228" fill="#2563eb" font-size="8.5" font-weight="700">• Status: InQueue</text>
+          <text x="1305" y="241" fill="#475569" font-size="8.5">• ErrorMessage (null)</text>
+
+          <!-- Version Table representation in DB -->
+          <rect x="1295" y="265" width="130" height="105" rx="5" fill="#ffffff" stroke="#c7d2fe" />
+          <text x="1360" y="281" fill="#1e1b4b" font-size="10" font-weight="700" text-anchor="middle">Versions Table</text>
+          <text x="1305" y="297" fill="#475569" font-size="8.5">• RawSourceName (Unique/Pkg)</text>
+          <text x="1305" y="310" fill="#475569" font-size="8.5">• SequenceNumber (v01..vNN)</text>
+          <text x="1305" y="323" fill="#2563eb" font-size="8.5" font-weight="700">• Status: InQueue</text>
+          <text x="1305" y="336" fill="#475569" font-size="8.5">• StampedPdfPath (null)</text>
+          <text x="1305" y="349" fill="#475569" font-size="8.5">• FormattedId / Guid</text>
+
+          <!-- ==================== STAGE 2: WORKER BACKGROUND PIPELINE ==================== -->
+
+          <!-- WORKER DISPATCHER -->
+          <rect x="80" y="480" width="180" height="65" rx="6" fill="#0284c7" />
+          <text x="170" y="505" fill="#ffffff" font-size="12" font-weight="800" text-anchor="middle">Worker Background Host</text>
+          <text x="170" y="522" fill="#e0f2fe" font-size="9" text-anchor="middle">Polls DB every 1000ms (PollingIntervalMs)</text>
+
+          <!-- Connection from DB to Worker Dispatcher -->
+          <path d="M 1360 390 L 1360 450 L 170 450 L 170 480" fill="none" stroke="#6366f1" stroke-width="2" stroke-dasharray="4 4" marker-end="url(#arrow)" />
+
+          <!-- BRANCH WORKER: Package Processor vs Version Processor -->
+          <line x1="260" y1="512" x2="300" y2="512" stroke="#0284c7" stroke-width="2" />
+          <path d="M 300 512 L 300 550 L 330 550" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)" />
+          <path d="M 300 512 L 300 680 L 330 680" fill="none" stroke="#0d9488" stroke-width="2" marker-end="url(#arrow)" />
+
+          <!-- ─── WORKER: PackageProcessorStandaloneService ─── -->
+          <rect x="330" y="525" width="220" height="85" rx="6" fill="#ffffff" stroke="#93c5fd" stroke-width="1.5" />
+          <text x="440" y="545" fill="#1e3a8a" font-size="11" font-weight="700" text-anchor="middle">PackageProcessor Service</text>
+          <text x="345" y="563" fill="#475569" font-size="9">• Verify source directory still exists</text>
+          <text x="345" y="577" fill="#475569" font-size="9">• Create output dir in OutputRoot / _output</text>
+          <text x="345" y="591" fill="#475569" font-size="9">• Update DB: Status → Registered</text>
+
+          <!-- Arrow to Package Success -->
+          <line x1="550" y1="567" x2="620" y2="567" stroke="#059669" stroke-width="2" marker-end="url(#arrow-emerald)" />
+          <rect x="620" y="545" width="130" height="45" rx="5" fill="#ecfdf5" stroke="#10b981" />
+          <text x="685" y="565" fill="#065f46" font-size="10" font-weight="700" text-anchor="middle">Package: Registered</text>
+          <text x="685" y="579" fill="#047857" font-size="8.5" text-anchor="middle">Ready to accept versions</text>
+
+          <!-- ─── WORKER: VersionProcessorStandaloneService ─── -->
+          <rect x="330" y="650" width="220" height="150" rx="6" fill="#ffffff" stroke="#99f6e4" stroke-width="1.5" />
+          <text x="440" y="670" fill="#115e59" font-size="11" font-weight="700" text-anchor="middle">VersionProcessor Pipeline</text>
+          <text x="345" y="688" fill="#475569" font-size="8.5">1. Check Parent Package Status:</text>
+          <text x="355" y="700" fill="#d97706" font-size="8">• If InQueue → Defer/Wait (Yield turn)</text>
+          <text x="355" y="712" fill="#be123c" font-size="8">• If Error → Version Status = Error</text>
+          <text x="355" y="724" fill="#059669" font-size="8">• If Registered/Active → Proceed</text>
+          <text x="345" y="738" fill="#475569" font-size="8.5">2. Transition DB: Status → Processing</text>
+          <text x="345" y="752" fill="#475569" font-size="8.5">3. File Lock Verification (readiness)</text>
+          <text x="345" y="766" fill="#475569" font-size="8.5">4. MaxVersionSizeMb Re-verification</text>
+          <text x="345" y="780" fill="#475569" font-size="8.5">5. Dispatch to PdfQrStampService</text>
+
+          <!-- Step 1 Dependency Line from Package Registered to Version Pipeline -->
+          <path d="M 685 590 L 685 640 L 440 640 L 440 650" fill="none" stroke="#059669" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arrow-emerald)" />
+          <text x="500" y="634" fill="#059669" font-size="8" font-weight="700">Synchronization Gate</text>
+
+          <!-- Arrow to PdfQrStampService Box -->
+          <line x1="550" y1="725" x2="600" y2="725" stroke="#0d9488" stroke-width="2" marker-end="url(#arrow)" />
+
+          <!-- STAMPING ENGINE BOX -->
+          <rect x="600" y="650" width="250" height="150" rx="6" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" />
+          <text x="725" y="670" fill="#0f172a" font-size="11" font-weight="700" text-anchor="middle">PdfQrStampService Engine</text>
+          <text x="615" y="690" fill="#475569" font-size="8.5">• Verify PDF integrity &amp; extract layout</text>
+          <text x="615" y="704" fill="#475569" font-size="8.5">• Mode: SmartDetect | FixedCoordinates</text>
+          <text x="615" y="718" fill="#475569" font-size="8.5">• Generate QR payload (BaseUrl + FormattedId)</text>
+          <text x="615" y="732" fill="#475569" font-size="8.5">• Burn QR + Badge + Version Text on Target Pages</text>
+          <text x="615" y="746" fill="#475569" font-size="8.5">• Write Stamped PDF to Destination Output</text>
+          <text x="615" y="760" fill="#475569" font-size="8.5">• Verify stamped file exists and size &gt; 0</text>
+          <text x="615" y="774" fill="#64748b" font-size="8.5">• LogDebug: QR placements &amp; Memory Cleanup</text>
+
+          <!-- Stamping Outcome Decision -->
+          <line x1="850" y1="725" x2="890" y2="725" stroke="#475569" stroke-width="2" marker-end="url(#arrow)" />
+
+          <!-- Decision Gate: Stamp Success? -->
+          <polygon points="940,695 990,725 940,755 890,725" fill="#eef2ff" stroke="#4338ca" stroke-width="1.5" />
+          <text x="940" y="722" fill="#312e81" font-size="9" font-weight="700" text-anchor="middle">Stamp</text>
+          <text x="940" y="734" fill="#312e81" font-size="8" text-anchor="middle">Success?</text>
+
+          <!-- FAIL OUTCOME (WORKER) -->
+          <path d="M 940 755 L 940 800 L 1040 800" fill="none" stroke="#be123c" stroke-width="2" marker-end="url(#arrow-rose)" />
+          <text x="950" y="780" fill="#be123c" font-size="9" font-weight="700">FAIL (Exception)</text>
+
+          <rect x="1040" y="775" width="220" height="50" rx="5" fill="#fff1f2" stroke="#f43f5e" />
+          <text x="1150" y="794" fill="#9f1239" font-size="10" font-weight="700" text-anchor="middle">Status = Error (Recorded in DB)</text>
+          <text x="1150" y="808" fill="#e11d48" font-size="8.5" text-anchor="middle">Source file left untouched (Read-Only intact)</text>
+
+          <!-- SUCCESS OUTCOME (WORKER) -->
+          <line x1="990" y1="725" x2="1040" y2="725" stroke="#059669" stroke-width="2.5" marker-end="url(#arrow-emerald)" />
+          <text x="998" y="718" fill="#059669" font-size="9" font-weight="700">SUCCESS</text>
+
+          <rect x="1040" y="695" width="220" height="65" rx="6" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5" />
+          <text x="1150" y="715" fill="#065f46" font-size="11" font-weight="800" text-anchor="middle">Version: Active | Package: Active</text>
+          <text x="1055" y="731" fill="#047857" font-size="8.5">• Archive superseded versions in DB</text>
+          <text x="1055" y="744" fill="#047857" font-size="8.5">• Stamped file ready in OutputRoot / _output</text>
+
+          <!-- Feed back to DB to commit Status -->
+          <path d="M 1260 725 L 1320 725 L 1320 400" fill="none" stroke="#059669" stroke-width="2" stroke-dasharray="3 3" marker-end="url(#arrow-emerald)" />
+          <path d="M 1260 800 L 1340 800 L 1340 400" fill="none" stroke="#be123c" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arrow-rose)" />
+
+        </svg>
+      </div>
+
+      <div class="sheet-footer">
+        <div>Document Control System v2.0 // Architectural Flowchart Specification</div>
+        <div>Security Principle: Zero Mutation on In-Flight Errors | Whitelist &amp; Hierarchy Authority</div>
+        <div>Sheet 1 of 3</div>
+      </div>
+    </section>
+
+
+    <!-- ========================================================================================= -->
+    <!-- SHEET 2: INTERACTION BETWEEN ADMINISTRATIVE SERVER AND PUBLIC SERVER                       -->
+    <!-- ========================================================================================= -->
+    <section class="sheet" id="diagram2">
+      <div class="sheet-header">
+        <div class="sheet-title-group">
+          <h2>Sheet 02 // Administrative vs. Public Server Boundary &amp; Interaction</h2>
+          <p>Security Segmentation, Isolated DMZ Demarcation, and Uni-directional Publication / Verification Pipeline</p>
+        </div>
+        <div class="meta-box">
+          <div>Standard: <strong>A3 Landscape (420 x 297 mm)</strong></div>
+          <div>Network Model: <strong>Isolated Enterprise Intranet ➔ Edge DMZ Perimeter</strong></div>
+          <div>Communication: <strong>Outbound-Only Encrypted Metadata &amp; PDF Synchronization</strong></div>
+        </div>
+      </div>
+
+      <div class="sheet-body">
+        <svg viewBox="0 0 1480 840" style="width:100%; height:100%; font-family:inherit;">
+          <defs>
+            <marker id="arrow-flow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#2563eb" />
+            </marker>
+            <marker id="arrow-green" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#059669" />
+            </marker>
+            <marker id="arrow-red-block" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#be123c" />
+            </marker>
+
+            <linearGradient id="admin-zone" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#f8fafc" />
+              <stop offset="100%" stop-color="#f1f5f9" />
+            </linearGradient>
+            <linearGradient id="dmz-barrier" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#fef2f2" />
+              <stop offset="100%" stop-color="#fff1f2" />
+            </linearGradient>
+            <linearGradient id="public-zone" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#f0fdf4" />
+              <stop offset="100%" stop-color="#ecfdf5" />
+            </linearGradient>
+          </defs>
+
+          <!-- ─── ZONE A: INTERNAL CORPORATE NETWORK (ADMIN SERVER) ─── -->
+          <rect x="20" y="20" width="600" height="800" rx="10" fill="url(#admin-zone)" stroke="#cbd5e1" stroke-width="2" />
+          <rect x="20" y="20" width="600" height="42" rx="10" fill="#0f172a" />
+          <text x="40" y="47" fill="#ffffff" font-size="14" font-weight="800" letter-spacing="0.5">ZONE A: TRUSTED INTRANET — ADMINISTRATIVE SERVER</text>
+          <text x="590" y="47" fill="#94a3b8" font-size="11" text-anchor="end">LAN / Active Directory / Isolated Network</text>
+
+          <!-- ─── ZONE B: DMZ & FIREWALL BOUNDARY (MIDDLE 180px) ─── -->
+          <rect x="640" y="20" width="180" height="800" rx="10" fill="url(#dmz-barrier)" stroke="#fecdd3" stroke-width="2" />
+          <rect x="640" y="20" width="180" height="42" rx="10" fill="#9f1239" />
+          <text x="730" y="47" fill="#ffffff" font-size="13" font-weight="800" text-anchor="middle">FIREWALL / DMZ</text>
+
+          <!-- ─── ZONE C: EXTERNAL PERIMETER (PUBLIC VERIFICATION SERVER) ─── -->
+          <rect x="840" y="20" width="620" height="800" rx="10" fill="url(#public-zone)" stroke="#bbf7d0" stroke-width="2" />
+          <rect x="840" y="20" width="620" height="42" rx="10" fill="#065f46" />
+          <text x="860" y="47" fill="#ffffff" font-size="14" font-weight="800" letter-spacing="0.5">ZONE C: EXTERNAL PERIMETER — PUBLIC SERVER</text>
+          <text x="1440" y="47" fill="#a7f3d0" font-size="11" text-anchor="end">DMZ / Edge / Internet Accessible</text>
+
+          <!-- ==================== ZONE A: ADMIN DETAILS ==================== -->
+
+          <!-- Network Storage Box (SMB UNC) -->
+          <rect x="50" y="90" width="540" height="130" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" />
+          <rect x="50" y="90" width="540" height="28" rx="8" fill="#334155" />
+          <text x="65" y="109" fill="#ffffff" font-size="11" font-weight="700">Corporate File Storage (SMB / UNC Network Share: \\company-nas\pdf_ver_control)</text>
+
+          <rect x="70" y="130" width="240" height="75" rx="5" fill="#f8fafc" stroke="#cbd5e1" />
+          <text x="80" y="148" fill="#0f172a" font-size="11" font-weight="700">Source Folder (Источник)</text>
+          <text x="80" y="165" fill="#475569" font-size="9.5">• Raw draft drawings from engineers</text>
+          <text x="80" y="180" fill="#475569" font-size="9.5">• Access mode: STRICT READ-ONLY</text>
+          <text x="80" y="195" fill="#dc2626" font-size="9" font-weight="700">• Never exposed to external network</text>
+
+          <rect x="330" y="130" width="240" height="75" rx="5" fill="#f0fdf4" stroke="#86efac" />
+          <text x="340" y="148" fill="#14532d" font-size="11" font-weight="700">Output Folder (Выход / _output)</text>
+          <text x="340" y="165" fill="#166534" font-size="9.5">• Stamped PDF documents with QR</text>
+          <text x="340" y="180" fill="#166534" font-size="9.5">• Read-only archives for users</text>
+          <text x="340" y="195" fill="#15803d" font-size="9" font-weight="700">• Source for public publication</text>
+
+          <!-- Admin Web & Worker Services -->
+          <rect x="50" y="240" width="540" height="340" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" />
+          <rect x="50" y="240" width="540" height="28" rx="8" fill="#1e293b" />
+          <text x="65" y="259" fill="#ffffff" font-size="11" font-weight="700">DocumentControl Application Host (Windows Server / Standalone)</text>
+
+          <!-- Web Component -->
+          <rect x="70" y="285" width="240" height="150" rx="6" fill="#f8fafc" stroke="#cbd5e1" />
+          <text x="85" y="305" fill="#0f172a" font-size="11" font-weight="700">Web Portal (DocumentControl.Web)</text>
+          <text x="85" y="323" fill="#475569" font-size="9.5">• ASP.NET Core 8 Razor Pages</text>
+          <text x="85" y="338" fill="#475569" font-size="9.5">• Windows Authentication (AD / NTLM)</text>
+          <text x="85" y="353" fill="#475569" font-size="9.5">• FileSystemMonitorService (Watchdog)</text>
+          <text x="85" y="368" fill="#475569" font-size="9.5">• BatchRegistrationService &amp; Preview</text>
+          <text x="85" y="383" fill="#475569" font-size="9.5">• NetworkBindingService (IP fallback)</text>
+          <text x="85" y="398" fill="#475569" font-size="9.5">• SignalR NotificationHub (Real-time)</text>
+          <text x="85" y="415" fill="#2563eb" font-size="9" font-weight="700">Bound to Intranet IP:Port only</text>
+
+          <!-- Worker Component -->
+          <rect x="330" y="285" width="240" height="150" rx="6" fill="#f0f9ff" stroke="#bae6fd" />
+          <text x="345" y="305" fill="#0369a1" font-size="11" font-weight="700">Worker Host (DocumentControl.Worker)</text>
+          <text x="345" y="323" fill="#0369a1" font-size="9.5">• Background Windows Service</text>
+          <text x="345" y="338" fill="#0369a1" font-size="9.5">• PackageProcessorStandaloneService</text>
+          <text x="345" y="353" fill="#0369a1" font-size="9.5">• VersionProcessorStandaloneService</text>
+          <text x="345" y="368" fill="#0369a1" font-size="9.5">• Smart QR Stamp Engine (iText/QRCoder)</text>
+          <text x="345" y="383" fill="#0369a1" font-size="9.5">• CleanupService &amp; WorkerHeartbeat</text>
+          <text x="345" y="398" fill="#0369a1" font-size="9.5">• Serilog Structured File &amp; Console Sink</text>
+          <text x="345" y="415" fill="#0284c7" font-size="9" font-weight="700">Automated Background Execution</text>
+
+          <!-- SQLite Master Database Box -->
+          <rect x="70" y="450" width="500" height="110" rx="6" fill="#f5f3ff" stroke="#c4b5fd" />
+          <text x="85" y="472" fill="#4338ca" font-size="12" font-weight="700">Master Database (document_control.db — SQLite / EF Core)</text>
+          <text x="85" y="492" fill="#5b21b6" font-size="9.5">• Packages (ID, Name, FolderPath, Status, ErrorMessage, CreatedAtUtc)</text>
+          <text x="85" y="507" fill="#5b21b6" font-size="9.5">• Versions (ID, PackageId, SequenceNumber, RawSourceName, FormattedId, Status, StampedPdfPath)</text>
+          <text x="85" y="522" fill="#5b21b6" font-size="9.5">• Strict unique constraints: (FolderPath), (PackageId + SequenceNumber), (PackageId + RawSourceName)</text>
+          <text x="85" y="540" fill="#4338ca" font-size="9" font-weight="700">Primary Authority: Database handles all business state &amp; retry lifecycle</text>
+
+          <!-- Admin Sync Publisher Service -->
+          <rect x="50" y="600" width="540" height="200" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" />
+          <rect x="50" y="600" width="540" height="28" rx="8" fill="#475569" />
+          <text x="65" y="619" fill="#ffffff" font-size="11" font-weight="700">Public Synchronization Agent (Push Provider)</text>
+          <text x="70" y="645" fill="#0f172a" font-size="10.5" font-weight="700">Trigger: VersionProcessor successfully marks Version as Active</text>
+          <text x="70" y="663" fill="#475569" font-size="9.5">1. Extracts public metadata: FormattedId, Package Title, Revision (v01), Timestamp, SHA256</text>
+          <text x="70" y="678" fill="#475569" font-size="9.5">2. Takes verified stamped PDF from Output folder</text>
+          <text x="70" y="693" fill="#475569" font-size="9.5">3. Establishes outbound TLS 1.3 session to Public Server Ingestion API / S3 Bucket</text>
+          <text x="70" y="708" fill="#475569" font-size="9.5">4. Cryptographically signs payload with HMAC / Private Key</text>
+          <text x="70" y="723" fill="#475569" font-size="9.5">5. Uploads sanitized metadata &amp; optimized stamped PDF (no internal drafts or source paths)</text>
+          <text x="70" y="742" fill="#059669" font-size="9.5" font-weight="700">Security Guarantee: Intranet initiates ALL connections. ZERO open listening ports to outside.</text>
+
+          <!-- ==================== ZONE B: DMZ / FIREWALL ==================== -->
+
+          <!-- Firewall Shield Graphic & Rules -->
+          <rect x="655" y="90" width="150" height="180" rx="6" fill="#ffffff" stroke="#fda4af" stroke-width="1.5" />
+          <text x="730" y="112" fill="#9f1239" font-size="11" font-weight="800" text-anchor="middle">FIREWALL POLICY</text>
+          <line x1="665" y1="122" x2="795" y2="122" stroke="#fecdd3" />
+          <text x="665" y="140" fill="#059669" font-size="9" font-weight="700">✓ OUTBOUND ALLOWED:</text>
+          <text x="670" y="155" fill="#475569" font-size="8.5">• Admin → Public:443</text>
+          <text x="670" y="168" fill="#475569" font-size="8.5">• HTTPS / mTLS Push</text>
+          <text x="670" y="181" fill="#475569" font-size="8.5">• TCP 443 Encrypted</text>
+          <text x="665" y="204" fill="#be123c" font-size="9" font-weight="700">✗ INBOUND DENIED:</text>
+          <text x="670" y="219" fill="#9f1239" font-size="8.5">• All incoming blocked</text>
+          <text x="670" y="232" fill="#9f1239" font-size="8.5">• No SMB, No SSH</text>
+          <text x="670" y="245" fill="#9f1239" font-size="8.5">• No direct DB access</text>
+
+          <!-- Outbound Sync Pipe -->
+          <path d="M 590 690 L 840 690" fill="none" stroke="#2563eb" stroke-width="4" marker-end="url(#arrow-flow)" />
+          <rect x="660" y="660" width="140" height="50" rx="5" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5" />
+          <text x="730" y="678" fill="#1d4ed8" font-size="9.5" font-weight="700" text-anchor="middle">OUTBOUND PUSH</text>
+          <text x="730" y="694" fill="#475569" font-size="8.5" text-anchor="middle">TLS 1.3 / mTLS Hook</text>
+          <text x="730" y="705" fill="#059669" font-size="8.5" font-weight="700" text-anchor="middle">Uni-directional Only</text>
+
+          <!-- Blocked Inbound Vector Graphic -->
+          <path d="M 840 400 L 735 400" fill="none" stroke="#be123c" stroke-width="3" stroke-dasharray="4 4" marker-end="url(#arrow-red-block)" />
+          <circle cx="735" cy="400" r="14" fill="#fee2e2" stroke="#ef4444" stroke-width="2" />
+          <text x="735" y="405" fill="#dc2626" font-size="14" font-weight="900" text-anchor="middle">✕</text>
+          <text x="730" y="430" fill="#9f1239" font-size="8.5" font-weight="700" text-anchor="middle">INBOUND FORBIDDEN</text>
+          <text x="730" y="442" fill="#be123c" font-size="7.5" text-anchor="middle">Zero Intranet Breach Risk</text>
+
+          <!-- ==================== ZONE C: PUBLIC VERIFICATION SERVER ==================== -->
+
+          <!-- Edge & Cloudflare / Reverse Proxy -->
+          <rect x="870" y="90" width="560" height="95" rx="8" fill="#ffffff" stroke="#86efac" stroke-width="1.5" />
+          <rect x="870" y="90" width="560" height="28" rx="8" fill="#047857" />
+          <text x="885" y="109" fill="#ffffff" font-size="11" font-weight="700">Public Edge &amp; Web Application Firewall (Cloudflare / Nginx / Reverse Proxy)</text>
+          <text x="885" y="135" fill="#065f46" font-size="9.5">• Public Domain: https://verify.company.com (Configured as VerificationBaseUrl in StampOptions)</text>
+          <text x="885" y="150" fill="#475569" font-size="9">• TLS 1.3 Termination, Automated Let's Encrypt / Enterprise SSL</text>
+          <text x="885" y="165" fill="#475569" font-size="9">• DDoS Mitigation, Bot Detection, Web Application Firewall (WAF), IP Rate Limiting (Token Bucket)</text>
+
+          <!-- Public Verification Portal & Services -->
+          <rect x="870" y="205" width="560" height="375" rx="8" fill="#ffffff" stroke="#86efac" stroke-width="1.5" />
+          <rect x="870" y="205" width="560" height="28" rx="8" fill="#065f46" />
+          <text x="885" y="224" fill="#ffffff" font-size="11" font-weight="700">Public Verification Node (Lightweight ASP.NET Core / Go / Node.js Microservice)</text>
+
+          <!-- Ingestion Receiver -->
+          <rect x="890" y="245" width="520" height="60" rx="5" fill="#f0fdf4" stroke="#bbf7d0" />
+          <text x="905" y="265" fill="#14532d" font-size="10.5" font-weight="700">Ingestion Webhook Endpoint (/api/internal/sync-version)</text>
+          <text x="905" y="280" fill="#166534" font-size="9">• Validates HMAC signature &amp; TLS certificate from Admin server</text>
+          <text x="905" y="293" fill="#166534" font-size="9">• Stores public metadata record &amp; saves final stamped PDF to Public Object Storage / CDN</text>
+
+          <!-- Public Database & Storage -->
+          <rect x="890" y="315" width="250" height="120" rx="5" fill="#f8fafc" stroke="#cbd5e1" />
+          <text x="905" y="335" fill="#0f172a" font-size="10.5" font-weight="700">Public Read-Only Database</text>
+          <text x="905" y="352" fill="#475569" font-size="8.5">• SQLite Replica / Redis Cache</text>
+          <text x="905" y="366" fill="#475569" font-size="8.5">• FormattedId (e.g. 66-01)</text>
+          <text x="905" y="380" fill="#475569" font-size="8.5">• Package Name &amp; Revision</text>
+          <text x="905" y="394" fill="#475569" font-size="8.5">• Status (Active / Superseded)</text>
+          <text x="905" y="408" fill="#475569" font-size="8.5">• Verification Hash &amp; Date</text>
+          <text x="905" y="422" fill="#be123c" font-size="8" font-weight="700">• ZERO source paths or internal drafts</text>
+
+          <!-- Stamped PDF Cache -->
+          <rect x="1160" y="315" width="250" height="120" rx="5" fill="#f8fafc" stroke="#cbd5e1" />
+          <text x="1175" y="335" fill="#0f172a" font-size="10.5" font-weight="700">Public Document Storage</text>
+          <text x="1175" y="352" fill="#475569" font-size="8.5">• Encrypted Stamped PDF Store</text>
+          <text x="1175" y="366" fill="#475569" font-size="8.5">• Watermarked preview streaming</text>
+          <text x="1175" y="380" fill="#475569" font-size="8.5">• SHA-256 Checksum verification</text>
+          <text x="1175" y="394" fill="#475569" font-size="8.5">• Controlled download permissions</text>
+          <text x="1175" y="415" fill="#059669" font-size="8.5" font-weight="700">Only Approved Final PDFs</text>
+
+          <!-- QR Verification Logic -->
+          <rect x="890" y="445" width="520" height="120" rx="5" fill="#f0f9ff" stroke="#bae6fd" />
+          <text x="905" y="465" fill="#0369a1" font-size="10.5" font-weight="700">Public Verification Resolver (/verify/{FormattedId})</text>
+          <text x="905" y="482" fill="#0369a1" font-size="9">1. QR Scanned by smartphone/tablet on construction site</text>
+          <text x="905" y="497" fill="#0369a1" font-size="9">2. Looks up FormattedId in high-speed in-memory cache / DB</text>
+          <text x="905" y="512" fill="#0369a1" font-size="9">3. Evaluates lifecycle state: Active (Current approved) vs. Superseded (Obsolete) vs. Revoked</text>
+          <text x="905" y="527" fill="#0369a1" font-size="9">4. Returns Instant Visual Verification Badge with full drawing pedigree &amp; watermarked viewer</text>
+          <text x="905" y="545" fill="#0284c7" font-size="9" font-weight="700">Sub-50ms Response Time globally</text>
+
+          <!-- Mobile Client & Construction Site -->
+          <rect x="870" y="600" width="560" height="200" rx="8" fill="#ffffff" stroke="#86efac" stroke-width="1.5" />
+          <rect x="870" y="600" width="560" height="28" rx="8" fill="#047857" />
+          <text x="885" y="619" fill="#ffffff" font-size="11" font-weight="700">External Consumers &amp; Construction Site Supervision</text>
+
+          <rect x="890" y="640" width="165" height="145" rx="6" fill="#f8fafc" stroke="#cbd5e1" />
+          <text x="972" y="660" fill="#0f172a" font-size="10" font-weight="700" text-anchor="middle">Field Engineers</text>
+          <text x="900" y="680" fill="#475569" font-size="8.5">• Scans printed paper plan</text>
+          <text x="900" y="694" fill="#475569" font-size="8.5">• Instant validity check</text>
+          <text x="900" y="708" fill="#475569" font-size="8.5">• Checks if plan is valid</text>
+          <text x="900" y="722" fill="#059669" font-size="8.5" font-weight="700">GREEN: Build allowed</text>
+          <text x="900" y="736" fill="#b45309" font-size="8.5" font-weight="700">YELLOW: Outdated rev</text>
+          <text x="900" y="750" fill="#be123c" font-size="8.5" font-weight="700">RED: Work cancelled</text>
+
+          <rect x="1070" y="640" width="165" height="145" rx="6" fill="#f8fafc" stroke="#cbd5e1" />
+          <text x="1152" y="660" fill="#0f172a" font-size="10" font-weight="700" text-anchor="middle">General Contractor</text>
+          <text x="1080" y="680" fill="#475569" font-size="8.5">• Subcontractor audits</text>
+          <text x="1080" y="694" fill="#475569" font-size="8.5">• Verifies blueprint sets</text>
+          <text x="1080" y="708" fill="#475569" font-size="8.5">• Downloads authentic copy</text>
+          <text x="1080" y="722" fill="#475569" font-size="8.5">• Prevents costly rework</text>
+          <text x="1080" y="742" fill="#2563eb" font-size="8.5" font-weight="700">Full Revision History</text>
+
+          <rect x="1250" y="640" width="165" height="145" rx="6" fill="#f8fafc" stroke="#cbd5e1" />
+          <text x="1332" y="660" fill="#0f172a" font-size="10" font-weight="700" text-anchor="middle">Building Inspectors</text>
+          <text x="1260" y="680" fill="#475569" font-size="8.5">• Official state inspection</text>
+          <text x="1260" y="694" fill="#475569" font-size="8.5">• Cryptographic audit trail</text>
+          <text x="1260" y="708" fill="#475569" font-size="8.5">• Checksum verification</text>
+          <text x="1260" y="722" fill="#475569" font-size="8.5">• Anti-counterfeit stamp</text>
+          <text x="1260" y="742" fill="#047857" font-size="8.5" font-weight="700">Legal Compliance</text>
+
+        </svg>
+      </div>
+
+      <div class="sheet-footer">
+        <div>Document Control System v2.0 // Security &amp; Network Demarcation Specification</div>
+        <div>DMZ Architecture: Uni-Directional Outbound Synchronization | Anti-Tamper Document Lifecycle</div>
+        <div>Sheet 2 of 3</div>
+      </div>
+    </section>
+
+
+    <!-- ========================================================================================= -->
+    <!-- SHEET 3: CORE COMPONENTS OF THE PUBLIC VERIFICATION SERVER                                -->
+    <!-- ========================================================================================= -->
+    <section class="sheet" id="diagram3">
+      <div class="sheet-header">
+        <div class="sheet-title-group">
+          <h2>Sheet 03 // Public Server Component Architecture</h2>
+          <p>Detailed Modular Structure of Edge Gateway, Verification Engine, Caching, and Visual Trust Delivery</p>
+        </div>
+        <div class="meta-box">
+          <div>Standard: <strong>A3 Landscape (420 x 297 mm)</strong></div>
+          <div>Hosting Target: <strong>Edge Cloud / Linux Container (Docker / K8s / Standalone)</strong></div>
+          <div>Availability: <strong>High Availability (99.99%) | Read-Heavy Optimized</strong></div>
+        </div>
+      </div>
+
+      <div class="sheet-body">
+        <svg viewBox="0 0 1480 840" style="width:100%; height:100%; font-family:inherit;">
+          <defs>
+            <marker id="arrow-blk" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#334155" />
+            </marker>
+            <marker id="arrow-indigo" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#4f46e5" />
+            </marker>
+
+            <linearGradient id="layer-grad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#f8fafc" />
+              <stop offset="100%" stop-color="#f1f5f9" />
+            </linearGradient>
+          </defs>
+
+          <!-- ─── 4 HORIZONTAL ARCHITECTURAL TIERS ─── -->
+
+          <!-- TIER 1: EDGE & NETWORK SECURITY (Top 150px) -->
+          <rect x="30" y="15" width="1420" height="145" rx="8" fill="url(#layer-grad)" stroke="#cbd5e1" stroke-width="1.5" />
+          <rect x="30" y="15" width="1420" height="26" rx="8" fill="#0f172a" />
+          <text x="45" y="33" fill="#ffffff" font-size="11" font-weight="700">TIER 1: PERIMETER SECURITY, TRAFFIC ROUTING &amp; RATE LIMITING</text>
+          <text x="1435" y="33" fill="#94a3b8" font-size="10" text-anchor="end">External Entry Barrier</text>
+
+          <!-- Module 1.1: TLS & CDN -->
+          <rect x="50" y="55" width="320" height="90" rx="6" fill="#ffffff" stroke="#94a3b8" />
+          <text x="65" y="75" fill="#0f172a" font-size="11" font-weight="700">Edge Gateway &amp; Reverse Proxy</text>
+          <text x="65" y="93" fill="#475569" font-size="9">• Nginx / Caddy / Cloudflare edge node</text>
+          <text x="65" y="107" fill="#475569" font-size="9">• TLS 1.3 Termination, HSTS, Perfect Forward Secrecy</text>
+          <text x="65" y="121" fill="#475569" font-size="9">• Global CDN asset caching for static UI (JS, CSS, SVGs)</text>
+          <text x="65" y="135" fill="#2563eb" font-size="8.5" font-weight="700">Port 80 → Redirect 443 HTTPS Strict</text>
+
+          <!-- Module 1.2: WAF & DDoS -->
+          <rect x="390" y="55" width="320" height="90" rx="6" fill="#ffffff" stroke="#94a3b8" />
+          <text x="405" y="75" fill="#0f172a" font-size="11" font-weight="700">WAF &amp; Rate Limiter</text>
+          <text x="405" y="93" fill="#475569" font-size="9">• Token Bucket algorithm (60 requests/min per IP)</text>
+          <text x="405" y="107" fill="#475569" font-size="9">• Automated enumeration &amp; brute-force protection</text>
+          <text x="405" y="121" fill="#475569" font-size="9">• OWASP Top 10 filter (Block SQLi, XSS, Path traversal)</text>
+          <text x="405" y="135" fill="#be123c" font-size="8.5" font-weight="700">Guards against QR enumeration bots</text>
+
+          <!-- Module 1.3: Mobile Route Resolver -->
+          <rect x="730" y="55" width="340" height="90" rx="6" fill="#ffffff" stroke="#94a3b8" />
+          <text x="745" y="75" fill="#0f172a" font-size="11" font-weight="700">Intelligent URL Rewriter</text>
+          <text x="745" y="93" fill="#475569" font-size="9">• Short URL support: /v/{code} → /verify/{FormattedId}</text>
+          <text x="745" y="107" fill="#475569" font-size="9">• Direct camera scanner user-agent detection</text>
+          <text x="745" y="121" fill="#475569" font-size="9">• Lightweight payload generation for field 3G/4G connections</text>
+          <text x="745" y="135" fill="#059669" font-size="8.5" font-weight="700">Direct mapping from printed QR payload</text>
+
+          <!-- Module 1.4: Inbound Sync Authenticator -->
+          <rect x="1090" y="55" width="340" height="90" rx="6" fill="#ffffff" stroke="#94a3b8" />
+          <text x="1105" y="75" fill="#0f172a" font-size="11" font-weight="700">Ingress Push Security Guard</text>
+          <text x="1105" y="93" fill="#475569" font-size="9">• Dedicated internal ingestion route: /api/sync/*</text>
+          <text x="1105" y="107" fill="#475569" font-size="9">• Mutual TLS (mTLS) with Admin Server Certificate</text>
+          <text x="1105" y="121" fill="#475569" font-size="9">• HMAC-SHA256 request signature verification</text>
+          <text x="1105" y="135" fill="#4338ca" font-size="8.5" font-weight="700">Strict IP Whitelist: Only accepted from Admin Gateway</text>
+
+          <!-- Arrow Tier 1 to Tier 2 -->
+          <line x1="740" y1="160" x2="740" y2="185" stroke="#334155" stroke-width="2" marker-end="url(#arrow-blk)" />
+
+          <!-- TIER 2: APPLICATION SERVICES & VERIFICATION ENGINE (Middle 240px) -->
+          <rect x="30" y="185" width="1420" height="235" rx="8" fill="url(#layer-grad)" stroke="#cbd5e1" stroke-width="1.5" />
+          <rect x="30" y="185" width="1420" height="26" rx="8" fill="#1e293b" />
+          <text x="45" y="203" fill="#ffffff" font-size="11" font-weight="700">TIER 2: VERIFICATION ENGINE &amp; CORE LOGIC SERVICES</text>
+          <text x="1435" y="203" fill="#94a3b8" font-size="10" text-anchor="end">Business Verification Core</text>
+
+          <!-- Service 2.1: Verification Service -->
+          <rect x="50" y="225" width="320" height="180" rx="6" fill="#ffffff" stroke="#94a3b8" />
+          <text x="65" y="247" fill="#0f172a" font-size="12" font-weight="700">DocumentVerificationEngine</text>
+          <text x="65" y="267" fill="#475569" font-size="9.5">• Input: FormattedId (e.g. 66-01) or Version GUID</text>
+          <text x="65" y="282" fill="#475569" font-size="9.5">• Query cache / DB for matching version entity</text>
+          <text x="65" y="297" fill="#475569" font-size="9.5">• If not found → returns UNKNOWN / FORGED (Alert)</text>
+          <text x="65" y="312" fill="#475569" font-size="9.5">• Fetches parent package metadata &amp; sequence list</text>
+          <text x="65" y="327" fill="#475569" font-size="9.5">• Compares scanned sequence against latest sequence</text>
+          <text x="65" y="342" fill="#475569" font-size="9.5">• Emits structured VerificationResultModel</text>
+          <text x="65" y="365" fill="#047857" font-size="9" font-weight="700">Sub-10ms in-memory resolution</text>
+          <text x="65" y="380" fill="#475569" font-size="8.5">Immune to external modifications</text>
+
+          <!-- Service 2.2: Lifecycle Evaluator -->
+          <rect x="390" y="225" width="320" height="180" rx="6" fill="#ffffff" stroke="#94a3b8" />
+          <text x="405" y="247" fill="#0f172a" font-size="12" font-weight="700">LifecycleStateClassifier</text>
+          <text x="405" y="267" fill="#475569" font-size="9.5">Calculates exact visual trust state for field:</text>
+
+          <rect x="405" y="278" width="290" height="28" rx="4" fill="#ecfdf5" stroke="#10b981" />
+          <text x="415" y="296" fill="#065f46" font-size="9" font-weight="700">🟢 ACTIVE (Valid)</text>
+          <text x="520" y="296" fill="#047857" font-size="8.5">Current approved drawing. Work authorized.</text>
+
+          <rect x="405" y="312" width="290" height="28" rx="4" fill="#fffbeb" stroke="#f59e0b" />
+          <text x="415" y="330" fill="#92400e" font-size="9" font-weight="700">🟡 SUPERSEDED</text>
+          <text x="520" y="330" fill="#78350f" font-size="8.5">Newer version released! Banner links to vNext.</text>
+
+          <rect x="405" y="346" width="290" height="28" rx="4" fill="#fff1f2" stroke="#f43f5e" />
+          <text x="415" y="364" fill="#9f1239" font-size="9" font-weight="700">🔴 REVOKED</text>
+          <text x="520" y="364" fill="#881337" font-size="8.5">Document cancelled. Work must stop immediately.</text>
+
+          <text x="405" y="392" fill="#334155" font-size="8.5">• Prevents building off outdated revision sheets</text>
+
+          <!-- Service 2.3: Watermarked PDF Delivery -->
+          <rect x="730" y="225" width="340" height="180" rx="6" fill="#ffffff" stroke="#94a3b8" />
+          <text x="745" y="247" fill="#0f172a" font-size="12" font-weight="700">SecurePdfDeliveryService</text>
+          <text x="745" y="267" fill="#475569" font-size="9.5">• Streams stamped PDF directly to mobile/browser</text>
+          <text x="745" y="282" fill="#475569" font-size="9.5">• Dynamic on-the-fly overlay watermark:</text>
+          <text x="755" y="297" fill="#475569" font-size="9">"OFFICIAL VERIFIED COPY — SCANNED [DATE]"</text>
+          <text x="745" y="312" fill="#475569" font-size="9.5">• Embeds viewer via PDF.js (in-browser inspection)</text>
+          <text x="745" y="327" fill="#475569" font-size="9.5">• Disables unauthorized printing/modifications if restricted</text>
+          <text x="745" y="342" fill="#475569" font-size="9.5">• Byte-range streaming support for 50MB+ drawings</text>
+          <text x="745" y="365" fill="#0284c7" font-size="9" font-weight="700">Mobile-optimized responsive pan &amp; zoom</text>
+
+          <!-- Service 2.4: Audit & Compliance Telemetry -->
+          <rect x="1090" y="225" width="340" height="180" rx="6" fill="#ffffff" stroke="#94a3b8" />
+          <text x="1105" y="247" fill="#0f172a" font-size="12" font-weight="700">ComplianceAuditLogger</text>
+          <text x="1105" y="267" fill="#475569" font-size="9.5">• Records every scan event for legal traceability:</text>
+          <text x="1115" y="282" fill="#475569" font-size="8.5">• Timestamp (UTC)</text>
+          <text x="1115" y="296" fill="#475569" font-size="8.5">• Scanned Document ID &amp; Sequence</text>
+          <text x="1115" y="310" fill="#475569" font-size="8.5">• Client IP Address, Country/City, User-Agent</text>
+          <text x="1115" y="324" fill="#475569" font-size="8.5">• Verification Outcome (Active / Superseded / Unknown)</text>
+          <text x="1105" y="345" fill="#475569" font-size="9.5">• Asynchronous background batch persistence</text>
+          <text x="1105" y="365" fill="#4338ca" font-size="9" font-weight="700">Forensic trail for dispute resolution</text>
+          <text x="1105" y="380" fill="#64748b" font-size="8.5">Proves which blueprint revision was on site on date X</text>
+
+          <!-- Arrow Tier 2 to Tier 3 -->
+          <line x1="740" y1="420" x2="740" y2="445" stroke="#334155" stroke-width="2" marker-end="url(#arrow-blk)" />
+
+          <!-- TIER 3: DATA PERSISTENCE & STORAGE (Middle-Bottom 165px) -->
+          <rect x="30" y="445" width="1420" height="165" rx="8" fill="url(#layer-grad)" stroke="#cbd5e1" stroke-width="1.5" />
+          <rect x="30" y="445" width="1420" height="26" rx="8" fill="#334155" />
+          <text x="45" y="463" fill="#ffffff" font-size="11" font-weight="700">TIER 3: PUBLIC REPLICA STORAGE &amp; HIGH-SPEED READ DATA STORE</text>
+          <text x="1435" y="463" fill="#94a3b8" font-size="10" text-anchor="end">Isolated Storage Tier</text>
+
+          <!-- DB 3.1: Redis Cache -->
+          <rect x="50" y="485" width="420" height="110" rx="6" fill="#ffffff" stroke="#94a3b8" />
+          <text x="65" y="507" fill="#be123c" font-size="11.5" font-weight="700">In-Memory Redis / MemoryCache</text>
+          <text x="65" y="525" fill="#475569" font-size="9.5">• Key: doc:formatted:{FormattedId} → JSON metadata</text>
+          <text x="65" y="540" fill="#475569" font-size="9.5">• Key: doc:latest:{PackageId} → Latest active sequence number</text>
+          <text x="65" y="555" fill="#475569" font-size="9.5">• Sub-millisecond lookup for 99.8% of QR scans</text>
+          <text x="65" y="575" fill="#be123c" font-size="9" font-weight="700">TTL invalidation upon receiving Admin push</text>
+
+          <!-- DB 3.2: SQLite Read Replica -->
+          <rect x="490" y="485" width="450" height="110" rx="6" fill="#ffffff" stroke="#94a3b8" />
+          <text x="505" y="507" fill="#4338ca" font-size="11.5" font-weight="700">Read-Only Metadata Store (SQLite / Postgres Read Replica)</text>
+          <text x="505" y="525" fill="#475569" font-size="9.5">• Exact read-only reflection of published versions</text>
+          <text x="505" y="540" fill="#475569" font-size="9.5">• Fields: FormattedId, PackageName, SeqNo, ReleaseDate, Status, FileHash</text>
+          <text x="505" y="555" fill="#475569" font-size="9.5">• Disallows all write transactions from web requests</text>
+          <text x="505" y="575" fill="#4338ca" font-size="9" font-weight="700">Zero connection to Admin DB: Physical database separation</text>
+
+          <!-- DB 3.3: Stamped PDF Blob Storage -->
+          <rect x="960" y="485" width="470" height="110" rx="6" fill="#ffffff" stroke="#94a3b8" />
+          <text x="975" y="507" fill="#047857" font-size="11.5" font-weight="700">Public Document Blob Store (Local SSD / MinIO / S3)</text>
+          <text x="975" y="525" fill="#475569" font-size="9.5">• Stores verified stamped PDFs exported by Worker</text>
+          <text x="975" y="540" fill="#475569" font-size="9.5">• Directory hierarchy: /verified/{PackageId}/{FormattedId}.pdf</text>
+          <text x="975" y="555" fill="#475569" font-size="9.5">• Immutable storage: files cannot be overwritten or edited</text>
+          <text x="975" y="575" fill="#059669" font-size="9" font-weight="700">Tamper-Proof Archive</text>
+
+          <!-- Arrow Tier 3 to Tier 4 -->
+          <line x1="740" y1="610" x2="740" y2="635" stroke="#334155" stroke-width="2" marker-end="url(#arrow-blk)" />
+
+          <!-- TIER 4: RESPONSIVE USER INTERFACE & MOBILE VERIFICATION VIEW (Bottom 180px) -->
+          <rect x="30" y="635" width="1420" height="185" rx="8" fill="url(#layer-grad)" stroke="#cbd5e1" stroke-width="1.5" />
+          <rect x="30" y="635" width="1420" height="26" rx="8" fill="#475569" />
+          <text x="45" y="653" fill="#ffffff" font-size="11" font-weight="700">TIER 4: MOBILE VERIFICATION INTERFACE (FIELD PERSPECTIVE)</text>
+          <text x="1435" y="653" fill="#94a3b8" font-size="10" text-anchor="end">Client Presentation UI</text>
+
+          <!-- UI 4.1: Active Banner UI -->
+          <rect x="50" y="675" width="320" height="130" rx="6" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5" />
+          <text x="65" y="697" fill="#065f46" font-size="12" font-weight="800">State: APPROVED / ACTIVE</text>
+          <text x="65" y="717" fill="#047857" font-size="9.5">Package: 380-21-2-R-IS</text>
+          <text x="65" y="732" fill="#047857" font-size="9.5">Drawing: 4.0.6-КЖ4_Изм.1</text>
+          <text x="65" y="747" fill="#047857" font-size="9.5">Version: v01 (Valid Current Revision)</text>
+          <text x="65" y="762" fill="#047857" font-size="9.5">Stamping Date: 2026-11-06 10:14:22</text>
+          <text x="65" y="785" fill="#065f46" font-size="10" font-weight="800">✓ AUTHORIZED FOR WORK</text>
+
+          <!-- UI 4.2: Superseded Warning UI -->
+          <rect x="390" y="675" width="320" height="130" rx="6" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5" />
+          <text x="405" y="697" fill="#92400e" font-size="12" font-weight="800">State: SUPERSEDED / OUTDATED</text>
+          <text x="405" y="717" fill="#78350f" font-size="9.5">Scanned: v01 (Revision Изм.1)</text>
+          <text x="405" y="732" fill="#b45309" font-size="9.5" font-weight="700">⚠ ATTENTION: New Version v02 exists!</text>
+          <text x="405" y="747" fill="#78350f" font-size="9.5">Released: 2026-11-05 (Replaces this sheet)</text>
+          <text x="405" y="762" fill="#78350f" font-size="9.5">Do NOT build from this paper sheet.</text>
+          <text x="405" y="785" fill="#b45309" font-size="10" font-weight="800">➔ Click to Open Current v02</text>
+
+          <!-- UI 4.3: Revoked / Alert UI -->
+          <rect x="730" y="675" width="340" height="130" rx="6" fill="#fff1f2" stroke="#f43f5e" stroke-width="1.5" />
+          <text x="745" y="697" fill="#9f1239" font-size="12" font-weight="800">State: REVOKED / CANCELLED</text>
+          <text x="745" y="717" fill="#881337" font-size="9.5">Drawing withdrawn by Lead Engineer.</text>
+          <text x="745" y="732" fill="#881337" font-size="9.5">Reason: Structural recalculation in progress.</text>
+          <text x="745" y="747" fill="#881337" font-size="9.5">Work on this node is immediately HALTED.</text>
+          <text x="745" y="765" fill="#be123c" font-size="10" font-weight="800">⛔ WORK SUSPENDED BY SUPERVISOR</text>
+
+          <!-- UI 4.4: In-Browser Viewer Controls -->
+          <rect x="1090" y="675" width="340" height="130" rx="6" fill="#ffffff" stroke="#94a3b8" />
+          <text x="1105" y="697" fill="#0f172a" font-size="12" font-weight="700">Interactive Document Actions</text>
+          <text x="1105" y="717" fill="#475569" font-size="9.5">• [ View Authentic PDF ] in full-screen reader</text>
+          <text x="1105" y="732" fill="#475569" font-size="9.5">• [ Download Watermarked Copy ] with digital receipt</text>
+          <text x="1105" y="747" fill="#475569" font-size="9.5">• [ Inspection Audit Certificate ] for site book</text>
+          <text x="1105" y="762" fill="#475569" font-size="9.5">• Compare revisions: v01 vs v02 diff preview</text>
+          <text x="1105" y="785" fill="#2563eb" font-size="9" font-weight="700">Fast 100% Client-Side Render (No App needed)</text>
+
+        </svg>
+      </div>
+
+      <div class="sheet-footer">
+        <div>Document Control System v2.0 // Public Verification Server Architecture</div>
+        <div>Engine: Multi-Tiered Read-Optimized Microservice | Zero Admin Dependency for Field Verification</div>
+        <div>Sheet 3 of 3</div>
+      </div>
+    </section>
+
+  </div>
+
+</body>
+</html>

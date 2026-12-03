@@ -1,0 +1,504 @@
+@inject DocumentControl.Application.Interfaces.IFileSystemMonitorService FileMonitor
+@inject DocumentControl.Application.Interfaces.IOutputStorageService OutputStorage
+@inject DocumentControl.Application.Interfaces.IWorkerStatusService WorkerStatus
+@inject DocumentControl.Application.Interfaces.INodeHealthMonitorService NodeHealthMonitor
+@inject DocumentControl.Web.Services.NetworkBindingState NetworkState
+@{
+    var currentTheme = Context.Request.Cookies["doccontrol_theme"];
+    if (string.IsNullOrEmpty(currentTheme) || (currentTheme != "light" && currentTheme != "dark"))
+    {
+        currentTheme = "dark";
+    }
+}
+<!DOCTYPE html>
+<html lang="ru" data-theme="@currentTheme">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] — rev-dcs</title>
+    <link rel="icon" type="image/svg+xml" href="~/favicon.svg" asp-append-version="true" />
+    <link rel="alternate icon" type="image/png" href="~/favicon-32x32.png" asp-append-version="true" />
+    <link rel="apple-touch-icon" href="~/favicon-32x32.png" />
+    <link rel="stylesheet" href="~/css/app.css" asp-append-version="true" />
+    @RenderSection("Styles", required: false)
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+    <symbol id="icon-dashboard" viewBox="0 0 24 24">
+        <rect width="7" height="9" x="3" y="3" rx="1"/>
+        <rect width="7" height="5" x="14" y="3" rx="1"/>
+        <rect width="7" height="9" x="14" y="12" rx="1"/>
+        <rect width="7" height="5" x="3" y="16" rx="1"/>
+    </symbol>
+    <symbol id="icon-package" viewBox="0 0 24 24">
+        <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>
+        <path d="M8 12h8"/>
+        <path d="M8 16h5"/>
+    </symbol>
+    <symbol id="icon-version" viewBox="0 0 24 24">
+        <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
+        <polyline points="14 2 14 8 20 8"/>
+        <path d="M9 13h6"/>
+        <path d="M9 17h3"/>
+    </symbol>
+    <symbol id="icon-batch" viewBox="0 0 24 24">
+        <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.9a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/>
+        <path d="m22 12.5-9.17 4.16a2 2 0 0 1-1.66 0L2 12.5"/>
+        <path d="m22 17.5-9.17 4.16a2 2 0 0 1-1.66 0L2 17.5"/>
+    </symbol>
+    <symbol id="icon-radar" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10"/>
+        <path d="M12 2a10 10 0 0 1 10 10"/>
+        <path d="m12 12 5-5"/>
+        <circle cx="12" cy="12" r="6"/>
+        <circle cx="12" cy="12" r="2"/>
+    </symbol>
+    <symbol id="icon-filter" viewBox="0 0 24 24">
+        <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
+    </symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24">
+        <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+        <circle cx="12" cy="12" r="3"/>
+    </symbol>
+    <symbol id="icon-verify" viewBox="0 0 24 24">
+        <path d="M5.2 3.5Q4.6 3.1 4.3 3.9L3 10.6Q2.8 11.8 3.7 12.7L11.1 20.4Q12 21.3 12.9 20.4L20.3 12.7Q21.2 11.8 21 10.6L19.7 3.9Q19.4 3.1 18.8 3.5L15.4 8.3Q12 7.8 8.6 8.3Z"/>
+        <path d="M3.4 11.6Q7.5 14.5 12 15.6Q16.5 14.5 20.6 11.6"/>
+    </symbol>
+    <symbol id="icon-clipboard" viewBox="0 0 24 24">
+        <rect width="8" height="4" x="8" y="2" rx="1" ry="1"/>
+        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+        <path d="M12 11h4"/>
+        <path d="M12 16h4"/>
+        <path d="M8 11h.01"/>
+        <path d="M8 16h.01"/>
+    </symbol>
+    <symbol id="icon-sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4"/>
+        <path d="M12 2v2"/><path d="M12 20v2"/>
+        <path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/>
+        <path d="M2 12h2"/><path d="M20 12h2"/>
+        <path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+    </symbol>
+    <symbol id="icon-moon" viewBox="0 0 24 24">
+        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+    </symbol>
+    <symbol id="icon-user" viewBox="0 0 24 24">
+        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
+        <circle cx="12" cy="7" r="4"/>
+    </symbol>
+    <symbol id="icon-shield" viewBox="0 0 24 24">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+    </symbol>
+    <symbol id="icon-key" viewBox="0 0 24 24">
+        <circle cx="7.5" cy="15.5" r="5.5"/>
+        <path d="m21 2-9.6 9.6"/>
+        <path d="m15.5 7.5 3 3L22 7l-3-3"/>
+    </symbol>
+    <symbol id="icon-logout" viewBox="0 0 24 24">
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+        <polyline points="16 17 21 12 16 7"/>
+        <line x1="21" x2="9" y1="12" y2="12"/>
+    </symbol>
+    <symbol id="icon-lock" viewBox="0 0 24 24">
+        <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+    </symbol>
+    <symbol id="icon-unlock" viewBox="0 0 24 24">
+        <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
+        <path d="M7 11V7a5 5 0 0 1 9.9-1"/>
+    </symbol>
+    <symbol id="icon-check-circle" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10"/>
+        <path d="m9 12 2 2 4-4"/>
+    </symbol>
+    <symbol id="icon-x-circle" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10"/>
+        <path d="m15 9-6 6"/><path d="m9 9 6 6"/>
+    </symbol>
+    <symbol id="icon-alert-triangle" viewBox="0 0 24 24">
+        <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
+        <path d="M12 9v4"/><path d="M12 17h.01"/>
+    </symbol>
+    <symbol id="icon-info" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10"/>
+        <path d="M12 16v-4"/><path d="M12 8h.01"/>
+    </symbol>
+    <symbol id="icon-ban" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10"/>
+        <path d="m4.9 4.9 14.2 14.2"/>
+    </symbol>
+    <symbol id="icon-trash" viewBox="0 0 24 24">
+        <path d="M3 6h18"/>
+        <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
+        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
+    </symbol>
+    <symbol id="icon-edit" viewBox="0 0 24 24">
+        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+        <path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z"/>
+    </symbol>
+    <symbol id="icon-save" viewBox="0 0 24 24">
+        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+        <polyline points="17 21 17 13 7 13 7 21"/>
+        <polyline points="7 3 7 8 15 8"/>
+    </symbol>
+    <symbol id="icon-refresh" viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+        <path d="M21 3v5h-5"/>
+        <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
+        <path d="M8 16H3v5"/>
+    </symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="8"/>
+        <path d="m21 21-4.3-4.3"/>
+    </symbol>
+    <symbol id="icon-eye" viewBox="0 0 24 24">
+        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
+        <circle cx="12" cy="12" r="3"/>
+    </symbol>
+    <symbol id="icon-folder" viewBox="0 0 24 24">
+        <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>
+    </symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="7 10 12 15 17 10"/>
+        <line x1="12" x2="12" y1="15" y2="3"/>
+    </symbol>
+    <symbol id="icon-pause" viewBox="0 0 24 24">
+        <rect width="4" height="16" x="6" y="4"/>
+        <rect width="4" height="16" x="14" y="4"/>
+    </symbol>
+    <symbol id="icon-zap" viewBox="0 0 24 24">
+        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+    </symbol>
+    <symbol id="icon-qr" viewBox="0 0 24 24">
+        <rect width="5" height="5" x="3" y="3" rx="1"/>
+        <rect width="5" height="5" x="16" y="3" rx="1"/>
+        <rect width="5" height="5" x="3" y="16" rx="1"/>
+        <path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/>
+        <path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/>
+        <path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/>
+    </symbol>
+    <symbol id="icon-server" viewBox="0 0 24 24">
+        <rect width="20" height="8" x="2" y="2" rx="2" ry="2"/>
+        <rect width="20" height="8" x="2" y="14" rx="2" ry="2"/>
+        <line x1="6" x2="6.01" y1="6" y2="6"/>
+        <line x1="6" x2="6.01" y1="18" y2="18"/>
+    </symbol>
+    <symbol id="icon-users" viewBox="0 0 24 24">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+        <circle cx="9" cy="7" r="4"/>
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+        <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+    </symbol>
+    <symbol id="icon-sliders" viewBox="0 0 24 24">
+        <line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/>
+        <line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/>
+        <line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/>
+        <line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/>
+        <line x1="18" x2="22" y1="16" y2="16"/>
+    </symbol>
+    <symbol id="icon-link" viewBox="0 0 24 24">
+        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+    </symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24">
+        <path d="M5 12h14"/><path d="M12 5v14"/>
+    </symbol>
+    <symbol id="icon-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10"/>
+        <polyline points="12 6 12 12 16 14"/>
+    </symbol>
+</svg>
+<div class="app-layout">
+
+    <!-- ═══ SIDEBAR ═══════════════════════════════════════════ -->
+    <aside class="sidebar">
+        <div class="sidebar-logo">
+            <span class="app-icon app-icon-verify"><svg><use href="#icon-verify"/></svg></span>
+            <span><span style="color:var(--accent-blue);font-weight:600">rev</span>-dcs</span>
+        </div>
+
+        <nav class="sidebar-nav">
+            <div class="nav-section-title">Главное</div>
+            @{
+                bool isGuest = User.IsInRole(DocumentControl.Application.Security.RbacPolicies.RoleGuest);
+            }
+
+            @if (!isGuest)
+            {
+                <a class="nav-item @(ViewData["ActivePage"]?.ToString() == "Dashboard" ? "active" : "")"
+                   href="/dashboard">
+                    <span class="app-icon app-icon-sm app-icon-dashboard"><svg><use href="#icon-dashboard"/></svg></span>
+                    Панель управления
+                </a>
+            }
+
+            <a class="nav-item @(ViewData["ActivePage"]?.ToString() == "Packages" ? "active" : "")"
+               href="/packages">
+                <span class="app-icon app-icon-sm app-icon-package"><svg><use href="#icon-package"/></svg></span>
+                Реестр
+            </a>
+
+            @if (!isGuest)
+            {
+                <a class="nav-item @(ViewData["ActivePage"]?.ToString() == "Monitor" ? "active" : "")"
+                   href="/monitor">
+                    <span class="app-icon app-icon-sm app-icon-radar"><svg><use href="#icon-radar"/></svg></span>
+                    Монитор изменений
+                </a>
+
+                <div class="nav-section-title" style="margin-top:8px">Система</div>
+
+                <a class="nav-item @(ViewData["ActivePage"]?.ToString() == "Audit" ? "active" : "")"
+                   href="/audit">
+                    <span class="app-icon app-icon-sm app-icon-audit"><svg><use href="#icon-clipboard"/></svg></span>
+                    Журнал действий
+                </a>
+
+                <a class="nav-item @(ViewData["ActivePage"]?.ToString() == "Settings" ? "active" : "")"
+                   href="/settings">
+                    <span class="app-icon app-icon-sm app-icon-settings"><svg><use href="#icon-settings"/></svg></span>
+                    Настройки
+                </a>
+            }
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="system-status-stack">
+                @{
+                    var monStatus = FileMonitor.ConnectionStatus;
+                    var monClass = monStatus switch
+                    {
+                        DocumentControl.Application.Interfaces.StorageConnectionStatus.Connected => "online",
+                        DocumentControl.Application.Interfaces.StorageConnectionStatus.Connecting => "connecting",
+                        DocumentControl.Application.Interfaces.StorageConnectionStatus.Stopped => "stopped",
+                        _ => "offline"
+                    };
+                    var monLabel = monStatus switch
+                    {
+                        DocumentControl.Application.Interfaces.StorageConnectionStatus.Connected => "Мониторинг: online",
+                        DocumentControl.Application.Interfaces.StorageConnectionStatus.Connecting => "Мониторинг: связь...",
+                        DocumentControl.Application.Interfaces.StorageConnectionStatus.Stopped => "Мониторинг: выключен",
+                        _ => "Мониторинг: offline"
+                    };
+                    var monTitle = monStatus == DocumentControl.Application.Interfaces.StorageConnectionStatus.Connected
+                        ? $"Мониторинг активен: {FileMonitor.WatchPath}"
+                        : !string.IsNullOrEmpty(FileMonitor.LastErrorMessage)
+                            ? FileMonitor.LastErrorMessage
+                            : $"Сетевой путь: {FileMonitor.WatchPath}";
+
+                    var outConfigured = OutputStorage.IsConfigured;
+                    var outStatus = OutputStorage.ConnectionStatus;
+                    var outClass = !outConfigured ? "local" : outStatus switch
+                    {
+                        DocumentControl.Application.Interfaces.StorageConnectionStatus.Connected => "online",
+                        DocumentControl.Application.Interfaces.StorageConnectionStatus.Connecting => "connecting",
+                        DocumentControl.Application.Interfaces.StorageConnectionStatus.Stopped => "stopped",
+                        _ => "offline"
+                    };
+                    var outLabel = !outConfigured ? "Выход: локальный (_output)" : outStatus switch
+                    {
+                        DocumentControl.Application.Interfaces.StorageConnectionStatus.Connected => "Выход: online",
+                        DocumentControl.Application.Interfaces.StorageConnectionStatus.Connecting => "Выход: связь...",
+                        DocumentControl.Application.Interfaces.StorageConnectionStatus.Stopped => "Выход: остановлен",
+                        _ => "Выход: offline"
+                    };
+                    var outTitle = !outConfigured
+                        ? "Путь выхода не задан. Ревизии сохраняются в подпапку _output каждого комплекта."
+                        : outStatus == DocumentControl.Application.Interfaces.StorageConnectionStatus.Connected
+                            ? $"Папка выхода активна: {OutputStorage.OutputRoot}"
+                            : !string.IsNullOrEmpty(OutputStorage.LastErrorMessage)
+                                ? OutputStorage.LastErrorMessage
+                                : $"Папка выхода: {OutputStorage.OutputRoot}";
+
+                    var wrkAlive = WorkerStatus.IsWorkerAlive;
+                }
+                <div id="monitor-status-pill" class="worker-status-pill @monClass" title="@monTitle">
+                    <span class="status-dot @(monStatus == DocumentControl.Application.Interfaces.StorageConnectionStatus.Connected ? "pulse" : "")"></span>
+                    <span class="monitor-label">@monLabel</span>
+                </div>
+                <div id="output-status-pill" class="worker-status-pill @outClass" title="@outTitle">
+                    <span class="status-dot @(outConfigured && outStatus == DocumentControl.Application.Interfaces.StorageConnectionStatus.Connected ? "pulse" : "")"></span>
+                    <span class="output-label">@outLabel</span>
+                </div>
+                <div id="worker-status-pill" class="worker-status-pill @(wrkAlive ? "online" : "offline")" title="Фоновая служба воркера">
+                    <span class="status-dot @(wrkAlive ? "pulse" : "")"></span>
+                    <span class="worker-label">@(wrkAlive ? "Воркер: online" : "Воркер: offline")</span>
+                </div>
+                @{
+                    var nodesSummary = NodeHealthMonitor.GetCurrentSummary();
+                    var nodesCount = nodesSummary.ActiveCount;
+                    var nodesOnline = nodesSummary.OnlineCount;
+                    var nodesAllHealthy = nodesCount > 0 && nodesOnline == nodesCount;
+                    var nodesPartial = nodesCount > 0 && nodesOnline > 0 && nodesOnline < nodesCount;
+                    var nodesPillClass = nodesCount == 0 ? "stopped" : nodesAllHealthy ? "online" : nodesPartial ? "connecting" : "offline";
+                }
+                <div class="nodes-status-wrapper">
+                    <div id="nodes-status-pill" class="worker-status-pill @nodesPillClass" tabindex="0">
+                        <div class="nodes-dots" id="nodes-dots-container">
+                            @if (nodesCount == 0)
+                            {
+                                <span class="status-dot"></span>
+                            }
+                            else if (nodesCount == 1)
+                            {
+                                <span class="status-dot @(nodesOnline == 1 ? "pulse dot-online" : "dot-offline")"></span>
+                            }
+                            else if (nodesCount == 2)
+                            {
+                                var n1Online = nodesSummary.Nodes.Count > 0 && nodesSummary.Nodes[0].IsOnline;
+                                var n2Online = nodesSummary.Nodes.Count > 1 && nodesSummary.Nodes[1].IsOnline;
+                                <span class="status-dot @(n1Online ? "pulse dot-online" : "dot-offline")"></span>
+                                <span class="status-dot @(n2Online ? "pulse dot-online" : "dot-offline")"></span>
+                            }
+                            else
+                            {
+                                int greenCount = nodesOnline == nodesCount ? 3 : (nodesOnline == 0 ? 0 : (nodesOnline > nodesCount / 2.0 ? 2 : 1));
+                                for (int d = 0; d < 3; d++)
+                                {
+                                    if (d < greenCount)
+                                    {
+                                        <span class="status-dot pulse dot-online"></span>
+                                    }
+                                    else
+                                    {
+                                        <span class="status-dot dot-offline"></span>
+                                    }
+                                }
+                            }
+                        </div>
+                        <span class="nodes-label" id="nodes-label">
+                            @(nodesCount == 0 ? "Ноды: не заданы" : nodesCount == 1 ? (nodesOnline == 1 ? "Нода: online" : "Нода: offline") : $"Ноды: {nodesOnline}/{nodesCount}")
+                        </span>
+                    </div>
+
+                    <!-- Popover dropdown on hover -->
+                    <div class="nodes-popover" id="nodes-popover-panel">
+                        <div class="nodes-popover-header">
+                            <span class="nodes-popover-title">Узлы верификации (Edge)</span>
+                            <span class="nodes-popover-counter" id="nodes-popover-counter">@nodesOnline / @nodesCount онлайн</span>
+                        </div>
+                        <div class="nodes-popover-list" id="nodes-popover-list">
+                            @if (nodesSummary.Nodes.Count == 0)
+                            {
+                                <div class="nodes-popover-empty">
+                                    Нет сконфигурированных узлов.<br />
+                                    Настройте в <code>nodes.json</code>.
+                                </div>
+                            }
+                            else
+                            {
+                                @foreach (var node in nodesSummary.Nodes)
+                                {
+                                    <div class="nodes-popover-item @(node.IsEnabled ? (node.IsOnline ? "online" : "offline") : "disabled")">
+                                        <div class="nodes-item-header">
+                                            <span class="nodes-item-dot @(node.IsEnabled && node.IsOnline ? "pulse" : "")"></span>
+                                            <span class="nodes-item-name" title="@node.Id">@node.Name</span>
+                                            <span class="nodes-item-latency">@(node.IsOnline ? $"{node.LatencyMs} мс" : (node.IsEnabled ? "Отказ" : "Выкл"))</span>
+                                        </div>
+                                        <div class="nodes-item-url">@node.BaseUrl</div>
+                                        @if (!string.IsNullOrEmpty(node.ErrorMessage) && !node.IsOnline && node.IsEnabled)
+                                        {
+                                            <div class="nodes-item-error" title="@node.ErrorMessage">@node.ErrorMessage</div>
+                                        }
+                                    </div>
+                                }
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ═══ MAIN CONTENT ══════════════════════════════════════ -->
+    <div class="main-content">
+
+        <!-- Top header -->
+        <header class="top-header">
+            <h1 class="page-title">@ViewData["Title"]</h1>
+            <div class="header-actions" style="display:flex;align-items:center;gap:12px">
+                <button type="button" id="theme-toggle-btn" class="theme-toggle-btn" title="Переключить тему (Светлая / Тёмная)" aria-label="Сменить тему">
+                    <span class="theme-icon-light"><svg class="ui-icon ui-icon-md"><use href="#icon-sun"/></svg></span>
+                    <span class="theme-icon-dark"><svg class="ui-icon ui-icon-md"><use href="#icon-moon"/></svg></span>
+                </button>
+                @{
+                    string roleClaim = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? DocumentControl.Application.Security.RbacPolicies.RoleGuest;
+                    string roleBadgeText = roleClaim switch
+                    {
+                        DocumentControl.Application.Security.RbacPolicies.RoleAdministrator => "Администратор",
+                        DocumentControl.Application.Security.RbacPolicies.RoleEditor => "Редактор",
+                        _ => "Гость"
+                    };
+                    string roleBadgeClass = roleClaim switch
+                    {
+                        DocumentControl.Application.Security.RbacPolicies.RoleAdministrator => "badge-red",
+                        DocumentControl.Application.Security.RbacPolicies.RoleEditor => "badge-blue",
+                        _ => "badge-gray"
+                    };
+                    string displayName = User.FindFirst("DisplayName")?.Value
+                        ?? User.Identity?.Name?.Split('\\').LastOrDefault()
+                        ?? "Пользователь";
+                }
+                <span class="badge @roleBadgeClass" style="font-size:12px;padding:4px 10px">@roleBadgeText</span>
+                <div class="user-badge" title="Логин: @(User.Identity?.Name)">
+                    <div class="user-icon"><svg class="ui-icon ui-icon-sm"><use href="#icon-user"/></svg></div>
+                    <span>@displayName</span>
+                </div>
+                @if (User.Identity?.IsAuthenticated == true)
+                {
+                    <form method="post" asp-page="/Account/Login" asp-page-handler="Logout" style="margin:0">
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="btn btn-sm btn-ghost" title="Завершить сеанс">Выйти</button>
+                    </form>
+                }
+            </div>
+        </header>
+
+        <!-- System alerts banner container -->
+        <div id="system-alerts-container" style="padding: 16px 24px 0 24px; display: flex; flex-direction: column; gap: 10px;">
+            @if (NetworkState.IsFallbackActive)
+            {
+                <div class="network-fallback-banner">
+                    <div class="network-fallback-text">
+                        <svg class="ui-icon ui-icon-md ui-icon-amber"><use href="#icon-alert-triangle"/></svg> <strong>Внимание:</strong> Настроенный сетевой адрес (<code>@NetworkState.ConfiguredUrls</code>) недоступен на интерфейсах сервера. Веб-панель запущена на <code>@NetworkState.ActiveUrls</code>.
+                    </div>
+                    <div class="network-fallback-hint">
+                        Настройте актуальный адрес панели через Конфигуратор 
+                    </div>
+                </div>
+            }
+            @if (NetworkState.HasPortConflict && !string.IsNullOrWhiteSpace(NetworkState.PortConflictWarningMessage))
+            {
+                <div class="network-fallback-banner">
+                    <div class="network-fallback-text">
+                        <svg class="ui-icon ui-icon-md ui-icon-amber"><use href="#icon-alert-triangle"/></svg> <strong>Конфликт порта:</strong> @NetworkState.PortConflictWarningMessage
+                    </div>
+                    <div class="network-fallback-hint">
+                        Два и более сервиса не могут слушать один порт интерфейса
+                    </div>
+                </div>
+            }
+        </div>
+
+        <!-- Page content -->
+        <main class="page-body">
+            @RenderBody()
+        </main>
+
+    </div>
+</div>
+
+<!-- ═══ TOAST CONTAINER ════════════════════════════════════ -->
+<div id="toast-container"></div>
+
+<!-- ═══ SCRIPTS ════════════════════════════════════════════ -->
+<script>
+    window.CURRENT_USER = '@(User.Identity?.Name ?? "default")';
+</script>
+<script src="~/lib/signalr/signalr.min.js"></script>
+<script src="~/js/app.js" asp-append-version="true"></script>
+<script src="~/js/monitor-filter.js" asp-append-version="true"></script>
+@RenderSection("Scripts", required: false)
+</body>
+</html>

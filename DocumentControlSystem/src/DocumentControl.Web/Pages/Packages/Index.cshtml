@@ -1,0 +1,341 @@
+@page "/packages"
+@model DocumentControl.Web.Pages.Packages.IndexModel
+@using DocumentControl.Domain.Enums
+@using Microsoft.AspNetCore.Html
+@{
+    ViewData["Title"] = "Реестр";
+    ViewData["ActivePage"] = "Packages";
+
+    string BadgeClass(PackageStatus s) => s switch
+    {
+        PackageStatus.Active     => "badge-green",
+        PackageStatus.Registered => "badge-blue",
+        PackageStatus.InQueue    => "badge-yellow",
+        PackageStatus.Error      => "badge-red",
+        PackageStatus.Archived   => "badge-gray",
+        _                        => "badge-gray"
+    };
+
+    IHtmlContent StatusLabel(PackageStatus s) => s switch
+    {
+        PackageStatus.Active     => Html.Raw("Активен"),
+        PackageStatus.Registered => Html.Raw("Зарегистрирован"),
+        PackageStatus.InQueue    => Html.Raw("В очереди"),
+        PackageStatus.Error      => Html.Raw("Ошибка"),
+        PackageStatus.Archived   => Html.Raw("Архив"),
+        _                        => Html.Raw(s.ToString())
+    };
+
+    string VersionBadgeClass(VersionStatus s) => s switch
+    {
+        VersionStatus.Actual     => "badge-green",
+        VersionStatus.Processing => "badge-yellow",
+        VersionStatus.Obsolete   => "badge-gray",
+        VersionStatus.Canceled   => "badge-red",
+        VersionStatus.Error      => "badge-red",
+        _                        => "badge-gray"
+    };
+    IHtmlContent VersionLabel(VersionStatus s) => s switch
+    {
+        VersionStatus.Actual     => Html.Raw("Готова"),
+        VersionStatus.Processing => Html.Raw("<span class=\"badge-spinner\"></span> Обработка"),
+        VersionStatus.Obsolete   => Html.Raw("Устарела"),
+        VersionStatus.Canceled   => Html.Raw("<svg class=\"ui-icon ui-icon-sm\"><use href=\"#icon-ban\"/></svg> Отозвана"),
+        VersionStatus.Error      => Html.Raw("Ошибка"),
+        _                        => Html.Raw(s.ToString())
+    };
+}
+
+@if (!string.IsNullOrEmpty(Model.StatusMessage))
+{
+    <div class="alert alert-success mb-4" style="display:flex;align-items:center;gap:8px">
+        <svg class="ui-icon ui-icon-md"><use href="#icon-check-circle"/></svg>
+        <span>@Model.StatusMessage</span>
+    </div>
+}
+@if (!string.IsNullOrEmpty(Model.ErrorMessage))
+{
+    <div class="alert alert-danger mb-4" style="display:flex;align-items:center;gap:8px">
+        <svg class="ui-icon ui-icon-md"><use href="#icon-alert-triangle"/></svg>
+        <span>@Model.ErrorMessage</span>
+    </div>
+}
+
+<!-- Filter tabs & Search -->
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">
+    <div class="d-flex gap-2" style="flex-wrap:wrap">
+        <a href="/packages@(Model.SearchQuery != null ? $"?q={Uri.EscapeDataString(Model.SearchQuery)}" : "")" class="btn @(Model.FilterMode == null ? "btn-primary" : "btn-ghost") btn-sm">Все (@Model.TotalCount)</a>
+        <a href="/packages?filter=active@(Model.SearchQuery != null ? $"&q={Uri.EscapeDataString(Model.SearchQuery)}" : "")" class="btn @(Model.FilterMode == "active" ? "btn-success" : "btn-ghost") btn-sm">Активные (@Model.ActiveCount)</a>
+        <a href="/packages?filter=new@(Model.SearchQuery != null ? $"&q={Uri.EscapeDataString(Model.SearchQuery)}" : "")" class="btn @(Model.FilterMode == "new" ? "btn-primary" : "btn-ghost") btn-sm">Новые (@Model.NewCount)</a>
+        <a href="/packages?filter=queue@(Model.SearchQuery != null ? $"&q={Uri.EscapeDataString(Model.SearchQuery)}" : "")" class="btn @(Model.FilterMode == "queue" ? "btn-warning" : "btn-ghost") btn-sm">В очереди (@Model.QueueCount)</a>
+        <a href="/packages?filter=revoked@(Model.SearchQuery != null ? $"&q={Uri.EscapeDataString(Model.SearchQuery)}" : "")" class="btn @(Model.FilterMode is "revoked" or "canceled" ? "btn-danger" : "btn-ghost") btn-sm"><svg class="ui-icon ui-icon-sm"><use href="#icon-ban"/></svg> Отозванные (@Model.RevokedCount)</a>
+        <a href="/packages?filter=error@(Model.SearchQuery != null ? $"&q={Uri.EscapeDataString(Model.SearchQuery)}" : "")" class="btn @(Model.FilterMode == "error" ? "btn-danger" : "btn-ghost") btn-sm">Ошибки (@Model.ErrorCount)</a>
+    </div>
+
+    <form method="get" action="/packages" style="display:flex;gap:8px;align-items:center;margin:0">
+        @if (!string.IsNullOrEmpty(Model.FilterMode))
+        {
+            <input type="hidden" name="filter" value="@Model.FilterMode" />
+        }
+        <input type="text" name="q" value="@Model.SearchQuery" class="form-control form-control-sm" style="min-width:240px" placeholder="Поиск комплекта или ID версии..." />
+        <button type="submit" class="btn btn-sm btn-primary">Найти</button>
+        @if (!string.IsNullOrEmpty(Model.SearchQuery))
+        {
+            <a href="/packages@(Model.FilterMode != null ? $"?filter={Uri.EscapeDataString(Model.FilterMode)}" : "")" class="btn btn-sm btn-ghost">Сбросить</a>
+        }
+    </form>
+</div>
+
+@if (!Model.Packages.Any())
+{
+    <div class="card">
+        <div class="empty-state">
+            <div><span class="app-icon app-icon-xl app-icon-package"><svg><use href="#icon-package"/></svg></span></div>
+            <p>
+                @if (Model.FilterMode is "revoked" or "canceled")
+                    { <text>Нет комплектов с отозванными версиями.</text> }
+                else if (Model.FilterMode != null)
+                    { <text>Нет комплектов с фильтром "@Model.FilterMode"</text> }
+                else if (Model.CanManage)
+                    { <text>Реестр пуст. Зарегистрируйте первый комплект на <a href="/dashboard">Панели управления</a>.</text> }
+                else
+                    { <text>Реестр пуст.</text> }
+            </p>
+        </div>
+    </div>
+}
+else
+{
+    <div class="table-wrapper">
+        <table class="dc-table">
+            <thead>
+                <tr>
+                    <th>Комплект</th>
+                    <th>Статус</th>
+                    <th>Дата регистрации</th>
+                    <th>Версии</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var pkg in Model.Packages)
+                {
+                    <tr data-package-id="@pkg.PackageId">
+                        <td>
+                            <div style="display:flex;align-items:flex-start;gap:10px">
+                                <span class="app-icon app-icon-sm app-icon-package" style="margin-top:2px"><svg><use href="#icon-package"/></svg></span>
+                                <div style="flex-grow:1">
+                                    <div class="fw-bold">@pkg.Name</div>
+                                    <div class="text-muted text-sm" style="margin-top:2px">
+                                        ID: @pkg.PackageId.ToString()[..8]…
+                                    </div>
+                                    @if (Model.CanManage)
+                                    {
+                                        <div style="margin-top:6px">
+                                            <button type="button" class="btn-note-toggle @(!string.IsNullOrEmpty(pkg.Note) ? "has-note" : "")"
+                                                    onclick="toggleNote('pkg-note-@pkg.PackageId')"
+                                                    title="Примечание к комплекту">
+                                                <span class="note-chevron" id="chevron-pkg-note-@pkg.PackageId">▶</span>
+                                                <span>@(string.IsNullOrEmpty(pkg.Note) ? "+ Примечание" : "Примечание")</span>
+                                            </button>
+                                            <div id="pkg-note-@pkg.PackageId" class="note-expand-panel" style="display:none;margin-top:6px;max-width:320px">
+                                                <form method="post" asp-page-handler="UpdatePackageNote">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="packageId" value="@pkg.PackageId" />
+                                                    <input type="hidden" name="filter" value="@Model.FilterMode" />
+                                                    <textarea name="note" class="form-control form-control-sm note-textarea" rows="2" maxlength="500" placeholder="Примечание к комплекту (до 500 символов)">@pkg.Note</textarea>
+                                                    <div class="note-actions" style="display:flex;gap:6px;margin-top:4px">
+                                                        <button type="submit" class="btn btn-sm btn-primary">Сохранить</button>
+                                                        <button type="button" class="btn btn-sm btn-ghost" onclick="toggleNote('pkg-note-@pkg.PackageId')">Закрыть</button>
+                                                    </div>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    }
+                                    else if (!string.IsNullOrEmpty(pkg.Note))
+                                    {
+                                        <div class="text-muted text-sm" style="margin-top:6px;display:flex;align-items:center;gap:5px">
+                                            <svg class="ui-icon ui-icon-sm"><use href="#icon-edit"/></svg>
+                                            <span>@pkg.Note</span>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </td>
+                        <td>
+                            <span class="badge @BadgeClass(pkg.Status) package-status-badge">
+                                @StatusLabel(pkg.Status)
+                            </span>
+                            <div class="text-sm package-error-msg"
+                                 style="color:var(--accent-red);margin-top:4px;max-width:220px;line-height:1.3;display:@(pkg.Status == PackageStatus.Error && !string.IsNullOrEmpty(pkg.ErrorMessage) ? "block" : "none")">
+                                @pkg.ErrorMessage
+                            </div>
+                        </td>
+                        <td class="text-muted text-sm">
+                            @pkg.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                        </td>
+                        <td>
+                            @if (!pkg.Versions.Any())
+                            {
+                                <span class="text-muted text-sm">Версий нет</span>
+                            }
+                            else
+                            {
+                                <div class="version-list">
+                                    @foreach (var ver in pkg.Versions)
+                                    {
+                                        <div class="version-item" data-version-id="@ver.Id">
+                                            <span class="app-icon app-icon-xs app-icon-version"><svg><use href="#icon-version"/></svg></span>
+                                            <span class="version-id">#@ver.FormattedId</span>
+                                            <span class="version-name">
+                                                v@(ver.SequenceNumber.ToString("D2"))
+                                                <span class="text-muted"> — @ver.RawSourceName</span>
+                                                @if (ver.IsFolder)
+                                                {
+                                                    <span class="badge badge-blue" style="font-size:10px;padding:1px 5px;margin-left:4px;display:inline-flex;align-items:center;gap:4px" title="Альбом (папка)"><svg class="ui-icon ui-icon-sm" style="width:11px;height:11px"><use href="#icon-folder"/></svg> альбом</span>
+                                                }
+                                            </span>
+                                            @if (Model.CanManage)
+                                            {
+                                                <button type="button" class="btn-note-toggle-ver @(!string.IsNullOrEmpty(ver.Note) ? "has-note" : "")"
+                                                        onclick="toggleNote('ver-note-@ver.Id')"
+                                                        title="@(!string.IsNullOrEmpty(ver.Note) ? ver.Note : "Примечание к версии")">
+                                                    <span class="note-chevron" id="chevron-ver-note-@ver.Id">▶</span>
+                                                    <span>@(string.IsNullOrEmpty(ver.Note) ? "+ Прим." : "Прим.")</span>
+                                                </button>
+                                                @if (ver.Status == VersionStatus.Actual || ver.Status == VersionStatus.Obsolete)
+                                                {
+                                                    <button type="button" class="btn-note-toggle-ver"
+                                                            style="color:var(--accent-red);border-color:rgba(239,68,68,0.35)"
+                                                            onclick="toggleNote('ver-cancel-@ver.Id')"
+                                                            title="Отозвать версию из производства (запретить работы по чертежу)">
+                                                        <span style="display:inline-flex;align-items:center;gap:4px"><svg class="ui-icon ui-icon-sm" style="width:12px;height:12px"><use href="#icon-ban"/></svg> Отозвать</span>
+                                                    </button>
+                                                }
+                                            }
+                                            @if (Model.IsAdmin && ver.Status != VersionStatus.Actual)
+                                            {
+                                                <form method="post" asp-page-handler="DeleteVersion" style="display:inline;margin:0" onsubmit="return confirm('Удалить запись о версии #@ver.FormattedId из реестра?');">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="versionId" value="@ver.Id" />
+                                                    <input type="hidden" name="filter" value="@Model.FilterMode" />
+                                                    <button type="submit" class="btn-note-toggle-ver" style="color:var(--text-muted)" title="Удалить ошибочную/отозванную версию (только Администратор)">
+                                                        <svg class="ui-icon ui-icon-sm" style="width:12px;height:12px"><use href="#icon-trash"/></svg>
+                                                    </button>
+                                                </form>
+                                            }
+                                            <span class="version-date">
+                                                @ver.PublishedAt.ToLocalTime().ToString("dd.MM HH:mm")
+                                            </span>
+                                            <span class="badge @VersionBadgeClass(ver.Status) version-status-badge">
+                                                @VersionLabel(ver.Status)
+                                            </span>
+                                        </div>
+                                        @if (!Model.CanManage && !string.IsNullOrEmpty(ver.Note))
+                                        {
+                                            <div class="text-muted text-sm" style="margin:2px 0 6px 20px;font-size:11px;display:flex;align-items:center;gap:4px">
+                                                <svg class="ui-icon ui-icon-sm" style="width:12px;height:12px"><use href="#icon-edit"/></svg>
+                                                <span>@ver.Note</span>
+                                            </div>
+                                        }
+                                        @if (Model.CanManage)
+                                        {
+                                            <div id="ver-note-@ver.Id" class="note-expand-panel" style="display:none;margin:4px 0 8px 16px;max-width:380px">
+                                                <form method="post" asp-page-handler="UpdateVersionNote">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="versionId" value="@ver.Id" />
+                                                    <input type="hidden" name="filter" value="@Model.FilterMode" />
+                                                    <textarea name="note" class="form-control form-control-sm note-textarea" rows="2" maxlength="500" placeholder="Примечание к версии (до 500 символов)">@ver.Note</textarea>
+                                                    <div class="note-actions" style="display:flex;gap:6px;margin-top:4px">
+                                                        <button type="submit" class="btn btn-sm btn-primary">Сохранить</button>
+                                                        <button type="button" class="btn btn-sm btn-ghost" onclick="toggleNote('ver-note-@ver.Id')">Закрыть</button>
+                                                    </div>
+                                                </form>
+                                            </div>
+                                            @if (ver.Status == VersionStatus.Actual || ver.Status == VersionStatus.Obsolete)
+                                            {
+                                                <div id="ver-cancel-@ver.Id" class="note-expand-panel" style="display:none;margin:4px 0 10px 16px;max-width:420px;padding:10px 12px;border:1px solid rgba(239,68,68,0.4);border-radius:6px;background:rgba(239,68,68,0.06)">
+                                                    <div style="font-size:12px;font-weight:600;color:var(--accent-red);margin-bottom:6px;display:flex;align-items:center;gap:6px">
+                                                        <svg class="ui-icon ui-icon-sm"><use href="#icon-ban"/></svg>
+                                                        <span>Отзыв версии #@ver.FormattedId (v@(ver.SequenceNumber.ToString("D2"))) из производства</span>
+                                                    </div>
+                                                    <div class="text-muted" style="font-size:11px;margin-bottom:8px;line-height:1.35">
+                                                        На узлах верификации чертёж получит статус <strong>«ЧЕРТЁЖ ОТОЗВАН / УДАЛЁН ИЗ ПРОИЗВОДСТВА. Работы запрещены!»</strong> без авто-замены на старые версии.
+                                                    </div>
+                                                    <form method="post" asp-page-handler="CancelVersion">
+                                                        @Html.AntiForgeryToken()
+                                                        <input type="hidden" name="versionId" value="@ver.Id" />
+                                                        <input type="hidden" name="filter" value="@Model.FilterMode" />
+                                                        <textarea name="reasonNote" class="form-control form-control-sm note-textarea" rows="2" maxlength="500" placeholder="Причина отзыва / номер извещения (отобразится в карточке верификации)">@ver.Note</textarea>
+                                                        <div class="note-actions" style="display:flex;gap:6px;margin-top:6px">
+                                                            <button type="submit" class="btn btn-sm btn-danger"><svg class="ui-icon ui-icon-sm"><use href="#icon-ban"/></svg> Подтвердить отзыв</button>
+                                                            <button type="button" class="btn btn-sm btn-ghost" onclick="toggleNote('ver-cancel-@ver.Id')">Отмена</button>
+                                                        </div>
+                                                    </form>
+                                                </div>
+                                            }
+                                        }
+                                        <div class="text-sm version-error-msg" style="color:var(--accent-red);margin:2px 0 6px 16px;font-size:11px;line-height:1.3;display:@(ver.Status == VersionStatus.Error && !string.IsNullOrEmpty(ver.ErrorMessage) ? "flex" : "none");align-items:center;gap:4px">
+                                            <svg class="ui-icon ui-icon-sm" style="width:12px;height:12px"><use href="#icon-alert-triangle"/></svg>
+                                            <span>@ver.ErrorMessage</span>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if (Model.TotalPages > 1)
+    {
+        string BuildPageUrl(int targetPage)
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrEmpty(Model.FilterMode))
+                parts.Add($"filter={Uri.EscapeDataString(Model.FilterMode)}");
+            if (!string.IsNullOrEmpty(Model.SearchQuery))
+                parts.Add($"q={Uri.EscapeDataString(Model.SearchQuery)}");
+            parts.Add($"p={targetPage}");
+            return "/packages?" + string.Join("&", parts);
+        }
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px">
+            <div class="text-muted text-sm">
+                Страница <strong>@Model.PageNumber</strong> из <strong>@Model.TotalPages</strong> (всего найдено комплектов: <strong>@Model.TotalFilteredCount</strong>)
+            </div>
+            <div class="d-flex gap-2">
+                @if (Model.PageNumber > 1)
+                {
+                    <a href="@BuildPageUrl(1)" class="btn btn-sm btn-ghost">« Первая</a>
+                    <a href="@BuildPageUrl(Model.PageNumber - 1)" class="btn btn-sm btn-ghost">‹ Назад</a>
+                }
+                @if (Model.PageNumber < Model.TotalPages)
+                {
+                    <a href="@BuildPageUrl(Model.PageNumber + 1)" class="btn btn-sm btn-ghost">Вперёд ›</a>
+                    <a href="@BuildPageUrl(Model.TotalPages)" class="btn btn-sm btn-ghost">Последняя »</a>
+                }
+            </div>
+        </div>
+    }
+}
+
+@section Scripts {
+<script>
+    function toggleNote(id) {
+        const el = document.getElementById(id);
+        const ch = document.getElementById('chevron-' + id);
+        if (!el) return;
+        const isHidden = el.style.display === 'none';
+        el.style.display = isHidden ? 'block' : 'none';
+        if (ch) {
+            ch.textContent = isHidden ? '▼' : '▶';
+        }
+        if (isHidden) {
+            const ta = el.querySelector('textarea');
+            if (ta) ta.focus();
+        }
+    }
+</script>
+}

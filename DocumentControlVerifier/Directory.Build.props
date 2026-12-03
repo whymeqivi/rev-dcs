@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!--
+      Анализаторы кода: отключаем CA1848 (LoggerMessage delegate warning),
+      так как для микросервиса стандартный ILogger/Serilog полностью производителен
+      и не требует раздувания шаблонного кода.
+    -->
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <NoWarn>$(NoWarn);CA1848</NoWarn>
+
+    <!-- Запрет отправки телеметрии CLI -->
+    <DOTNET_CLI_TELEMETRY_OPTOUT>1</DOTNET_CLI_TELEMETRY_OPTOUT>
+  </PropertyGroup>
+</Project>

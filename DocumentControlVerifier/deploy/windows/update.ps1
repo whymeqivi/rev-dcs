@@ -1,0 +1,246 @@
+﻿<#
+.SYNOPSIS
+    Безопасное обновление узла верификации DocumentControlVerifier (Node) на Windows.
+.DESCRIPTION
+    Поддерживает обновление установленной службы Windows (DCSVerifier в C:\DocControl\Verifier)
+    и локального dev-репозитория:
+      - Останавливает службу DCSVerifier (если установлена)
+      - Выполняет git pull --ff-only (если дерево чистое и не задан -SkipPull)
+      - Сохраняет appsettings.json и .env (БД data/*.db и logs/ не затрагиваются)
+      - Публикует DocumentControl.Verifier и DocumentControl.Verifier.Configurator
+      - Восстанавливает конфиги, обновляет CLI rev-dcs и запускает службу DCSVerifier.
+#>
+
+[CmdletBinding()]
+param (
+    [string]$InstallDir = "",
+    [string]$RepoRoot = "",
+    [string]$ServiceName = "DCSVerifier",
+    [string]$Configuration = "Release",
+    [string]$Runtime = "win-x64",
+    [switch]$SkipPull,
+    [switch]$DevOnly
+)
+
+$ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+function Read-RevDcsPathsJson {
+    param ([string]$JsonPath, [string]$PropertyName)
+    if (-not $JsonPath -or -not (Test-Path -LiteralPath $JsonPath)) { return "" }
+    try {
+        $raw = Get-Content -LiteralPath $JsonPath -Raw -Encoding UTF8
+        if ([string]::IsNullOrWhiteSpace($raw)) { return "" }
+        $cfg = $raw | ConvertFrom-Json
+        if ($cfg.PSObject.Properties[$PropertyName] -and -not [string]::IsNullOrWhiteSpace([string]$cfg.$PropertyName)) {
+            return [string]$cfg.$PropertyName
+        }
+    } catch { }
+    return ""
+}
+
+$ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+
+# Определение RepoRoot (исходники)
+if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
+    $RepoRoot = $env:DCS_NODE_ROOT
+}
+if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
+    $candidate = $null
+    try { $candidate = (Resolve-Path (Join-Path $ScriptDir "..\..") -ErrorAction SilentlyContinue).Path } catch { }
+    if ($candidate -and (Test-Path (Join-Path $candidate "DocumentControlVerifier.slnx"))) {
+        $RepoRoot = $candidate
+    }
+}
+if ([string]::IsNullOrWhiteSpace($RepoRoot) -and $env:ProgramData) {
+    $RepoRoot = Read-RevDcsPathsJson (Join-Path $env:ProgramData "rev-dcs\paths.json") "NodeRoot"
+}
+if ([string]::IsNullOrWhiteSpace($RepoRoot) -and $env:LOCALAPPDATA) {
+    $RepoRoot = Read-RevDcsPathsJson (Join-Path $env:LOCALAPPDATA "rev-dcs\paths.json") "NodeRoot"
+}
+
+# Определение InstallDir (публикация службы)
+if ([string]::IsNullOrWhiteSpace($InstallDir)) {
+    $InstallDir = $env:DCS_NODE_DEPLOY_DIR
+}
+if ([string]::IsNullOrWhiteSpace($InstallDir) -and $env:ProgramData) {
+    $InstallDir = Read-RevDcsPathsJson (Join-Path $env:ProgramData "rev-dcs\paths.json") "NodeDeployDir"
+}
+if ([string]::IsNullOrWhiteSpace($InstallDir) -and $env:LOCALAPPDATA) {
+    $InstallDir = Read-RevDcsPathsJson (Join-Path $env:LOCALAPPDATA "rev-dcs\paths.json") "NodeDeployDir"
+}
+if ([string]::IsNullOrWhiteSpace($InstallDir)) {
+    foreach ($dir in @("C:\DocControl\Verifier", "C:\Program Files\DocControl\Verifier")) {
+        if ((Test-Path (Join-Path $dir "DocumentControl.Verifier.dll")) -or (Test-Path (Join-Path $dir "DocumentControl.Verifier.exe"))) {
+            $InstallDir = $dir
+            break
+        }
+    }
+}
+
+$existingSvc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+$hasSvc      = ($null -ne $existingSvc)
+$hasDeploy   = (-not [string]::IsNullOrWhiteSpace($InstallDir)) -and (
+    (Test-Path (Join-Path $InstallDir "DocumentControl.Verifier.dll")) -or
+    (Test-Path (Join-Path $InstallDir "DocumentControl.Verifier.exe"))
+)
+$IsServiceUpdate = (-not $DevOnly) -and ($hasSvc -or $hasDeploy)
+if ($IsServiceUpdate -and [string]::IsNullOrWhiteSpace($InstallDir)) {
+    $InstallDir = "C:\DocControl\Verifier"
+}
+
+Write-Host "==================================================================" -ForegroundColor Cyan
+Write-Host "   DocumentControlVerifier (Node) — Безопасное обновление Windows " -ForegroundColor Cyan
+Write-Host "==================================================================" -ForegroundColor Cyan
+
+if ([string]::IsNullOrWhiteSpace($RepoRoot) -or -not (Test-Path -LiteralPath $RepoRoot)) {
+    Write-Error "Каталог исходников DocumentControlVerifier (NodeRoot) не найден. Укажите -RepoRoot или зарегистрируйте CLI через deploy\windows\register-cli.ps1."
+    exit 1
+}
+
+if ($IsServiceUpdate) {
+    $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        Write-Error "Обновление службы Windows '$ServiceName' ($InstallDir) требует запуска PowerShell от имени Администратора!"
+        exit 1
+    }
+    Write-Host "Режим     : Production Windows Service ($ServiceName -> $InstallDir)" -ForegroundColor Gray
+} else {
+    Write-Host "Режим     : Локальная сборка репозитория (dev)" -ForegroundColor Gray
+}
+Write-Host "Исходники : $RepoRoot" -ForegroundColor Gray
+
+# 1. Безопасный git pull --ff-only (если дерево чистое и не задан -SkipPull)
+Write-Host "`n[1/5] Проверка Git-репозитория..." -ForegroundColor Yellow
+if ($SkipPull) {
+    Write-Host "  -> Пропущено по флагу -SkipPull." -ForegroundColor DarkGray
+} elseif ((Test-Path (Join-Path $RepoRoot ".git")) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+    Push-Location $RepoRoot
+    try {
+        $gitStatus = & git status --porcelain 2>$null
+        if ([string]::IsNullOrWhiteSpace(($gitStatus -join ""))) {
+            Write-Host "  -> Рабочее дерево чистое — выполняется git pull --ff-only..." -ForegroundColor Cyan
+            & git pull --ff-only
+            if ($LASTEXITCODE -ne 0) {
+                Write-Error "Ошибка выполнения git pull --ff-only! Проверьте сетевое подключение или состояние ветки."
+                exit 1
+            }
+            Write-Host "  -> Исходный код успешно обновлён." -ForegroundColor Green
+        } else {
+            Write-Host "  -> [ВНИМАНИЕ] Обнаружены локальные незакоммиченные изменения — git pull пропущен." -ForegroundColor Yellow
+            Write-Host "     Будет выполнена пересборка текущего локального дерева." -ForegroundColor Yellow
+        }
+    } finally {
+        Pop-Location
+    }
+} else {
+    Write-Host "  -> Git-репозиторий или git CLI не обнаружен — шаг pull пропущен." -ForegroundColor DarkGray
+}
+
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
+$env:DOTNET_NOLOGO = "1"
+
+# Ветка dev-обновления (без установленной службы)
+if (-not $IsServiceUpdate) {
+    Write-Host "`n[2/5] Восстановление зависимостей и сборка решения ($Configuration)..." -ForegroundColor Yellow
+    $slnFile = if (Test-Path (Join-Path $RepoRoot "DocumentControlVerifier.slnx")) {
+        Join-Path $RepoRoot "DocumentControlVerifier.slnx"
+    } else {
+        Join-Path $RepoRoot "DocumentControlVerifier.sln"
+    }
+    & dotnet restore $slnFile -m:1
+    if ($LASTEXITCODE -ne 0) { Write-Error "Ошибка dotnet restore!"; exit 1 }
+    & dotnet build $slnFile -c $Configuration --no-restore -m:1
+    if ($LASTEXITCODE -ne 0) { Write-Error "Ошибка dotnet build!"; exit 1 }
+
+    $regScript = Join-Path $RepoRoot "deploy\windows\register-cli.ps1"
+    if (Test-Path -LiteralPath $regScript) {
+        Write-Host "`n[3/5] Обновление глобальной CLI-команды rev-dcs..." -ForegroundColor Yellow
+        & $regScript -NodeRoot $RepoRoot
+    }
+
+    Write-Host "`n[УСПЕХ] Локальное обновление DocumentControlVerifier завершено!" -ForegroundColor Green
+    Write-Host "БД (data\*.db), конфиги appsettings.json и .env сохранены без изменений." -ForegroundColor Gray
+    exit 0
+}
+
+# Ветка Production Windows Service Update
+$ConfiguratorDir = Join-Path $InstallDir "Configurator"
+
+# 2. Остановка службы DCSVerifier
+Write-Host "`n[2/5] Остановка службы $ServiceName..." -ForegroundColor Yellow
+if ($existingSvc -and $existingSvc.Status -ne "Stopped") {
+    Write-Host "  -> Остановка $ServiceName..." -ForegroundColor DarkGray
+    Stop-Service -Name $ServiceName -Force
+    $existingSvc.WaitForStatus("Stopped", [TimeSpan]::FromSeconds(30))
+}
+
+# 3. Резервное копирование appsettings.json и .env (data/*.db и logs/ не затрагиваются)
+Write-Host "`n[3/5] Резервное копирование конфигурационных файлов..." -ForegroundColor Yellow
+$BackupTemp = Join-Path ([System.IO.Path]::GetTempPath()) ("dcs_verifier_upd_" + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $BackupTemp -Force | Out-Null
+
+$ConfigPairs = @(
+    @{ Live = (Join-Path $InstallDir "appsettings.json"); Bak = (Join-Path $BackupTemp "appsettings.json") },
+    @{ Live = (Join-Path $InstallDir ".env");             Bak = (Join-Path $BackupTemp "dot.env") }
+)
+
+foreach ($pair in $ConfigPairs) {
+    if (Test-Path -LiteralPath $pair.Live) {
+        Copy-Item -LiteralPath $pair.Live -Destination $pair.Bak -Force
+        Write-Host "  -> Сохранена копия: $($pair.Live)" -ForegroundColor DarkGray
+    }
+}
+
+# 4. Публикация Verifier и Verifier.Configurator с гарантированным восстановлением конфигов
+Write-Host "`n[4/5] Публикация DocumentControl.Verifier и Configurator ($Configuration, $Runtime)..." -ForegroundColor Yellow
+foreach ($dir in @($InstallDir, $ConfiguratorDir)) {
+    if (-not (Test-Path -LiteralPath $dir)) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    }
+}
+
+try {
+    & dotnet publish (Join-Path $RepoRoot "src\DocumentControl.Verifier\DocumentControl.Verifier.csproj") `
+        -c $Configuration -r $Runtime --self-contained false -o $InstallDir
+    if ($LASTEXITCODE -ne 0) { throw "Ошибка публикации DocumentControl.Verifier!" }
+
+    & dotnet publish (Join-Path $RepoRoot "tools\DocumentControl.Verifier.Configurator\DocumentControl.Verifier.Configurator.csproj") `
+        -c $Configuration -r $Runtime --self-contained false -o $ConfiguratorDir
+    if ($LASTEXITCODE -ne 0) { throw "Ошибка публикации DocumentControl.Verifier.Configurator!" }
+} finally {
+    foreach ($pair in $ConfigPairs) {
+        if (Test-Path -LiteralPath $pair.Bak) {
+            Copy-Item -LiteralPath $pair.Bak -Destination $pair.Live -Force
+        }
+    }
+    Remove-Item -LiteralPath $BackupTemp -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host "  -> Пользовательские конфигурации восстановлены." -ForegroundColor Green
+}
+
+# Обновление копии update.ps1 в каталоге службы и регистрации CLI rev-dcs
+$srcUpdate = Join-Path $RepoRoot "deploy\windows\update.ps1"
+$dstUpdate = Join-Path $InstallDir "update.ps1"
+if ((Test-Path -LiteralPath $srcUpdate) -and (-not $srcUpdate.Equals($dstUpdate, [System.StringComparison]::OrdinalIgnoreCase))) {
+    Copy-Item -LiteralPath $srcUpdate -Destination $dstUpdate -Force
+}
+
+$regScript = Join-Path $RepoRoot "deploy\windows\register-cli.ps1"
+if (Test-Path -LiteralPath $regScript) {
+    & $regScript -NodeRoot $RepoRoot -NodeDeployDir $InstallDir
+}
+
+# 5. Запуск службы DCSVerifier
+Write-Host "`n[5/5] Запуск службы $ServiceName..." -ForegroundColor Yellow
+$svcAfter = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+if ($svcAfter) {
+    Start-Service -Name $ServiceName
+    $svcAfter.WaitForStatus("Running", [TimeSpan]::FromSeconds(30))
+    Write-Host "  -> $ServiceName : $((Get-Service -Name $ServiceName).Status)" -ForegroundColor Green
+}
+
+Write-Host ""
+Write-Host "==================================================================" -ForegroundColor Green
+Write-Host "   Обновление узла DocumentControlVerifier успешно завершено!     " -ForegroundColor Green
+Write-Host "==================================================================" -ForegroundColor Green
+Write-Host "БД ($InstallDir\data\*.db), appsettings.json и .env сохранены." -ForegroundColor Gray
