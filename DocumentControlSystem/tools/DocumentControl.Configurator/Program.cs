@@ -544,7 +544,12 @@ static void GenerateSelfSignedKestrelCert(string webPath, string repoRoot)
 
     try
     {
-        var certsDir = Path.Combine(repoRoot, "data", "certs");
+        // На Linux-сервере сертификат кладём в каталог данных службы (/var/lib/doccontrol/data/certs),
+        // доступный пользователю doccontrol внутри песочницы systemd (ProtectHome=true, ProtectSystem=strict).
+        bool linuxServiceLayout = OperatingSystem.IsLinux() && Directory.Exists("/var/lib/doccontrol");
+        var certsDir = linuxServiceLayout
+            ? "/var/lib/doccontrol/data/certs"
+            : Path.Combine(repoRoot, "data", "certs");
         Directory.CreateDirectory(certsDir);
 
         string pfxPath = Path.Combine(certsDir, "dcs_panel.pfx");
@@ -617,7 +622,13 @@ static void GenerateSelfSignedKestrelCert(string webPath, string repoRoot)
             File.WriteAllText(crtPath, crtPem, new UTF8Encoding(false));
 
             KeyPermissionValidator.SetSecureFilePermissions(pfxPath);
-
+            if (linuxServiceLayout)
+            {
+                // Конфигуратор запускается от root — отдаём файлы сервисному пользователю, иначе служба не прочитает PFX (chmod 600)
+                TryChownToServiceUser(certsDir);
+                TryChownToServiceUser(pfxPath);
+                TryChownToServiceUser(crtPath);
+            }
             string newUrls;
             string newAllowedHosts;
 
@@ -660,7 +671,7 @@ static void GenerateSelfSignedKestrelCert(string webPath, string repoRoot)
                 }
             }
 
-            string relPfxPath = "data/certs/dcs_panel.pfx";
+            string relPfxPath = linuxServiceLayout ? pfxPath : "data/certs/dcs_panel.pfx";
 
             UpdateConfig(webPath, doc =>
             {
@@ -2369,6 +2380,26 @@ static bool TryResolveMasterDeployPaths(string candidateRoot, out string deployR
     webConfig = Path.Combine(webDir ?? Path.Combine(full, defaultWebSub), "appsettings.json");
     workerConfig = Path.Combine(workerDir ?? Path.Combine(full, defaultWorkerSub), "appsettings.json");
     return true;
+}
+
+static void TryChownToServiceUser(string path)
+{
+    if (OperatingSystem.IsWindows())
+        return;
+    try
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo("chown")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        psi.ArgumentList.Add("doccontrol:doccontrol");
+        psi.ArgumentList.Add(path);
+        using var p = System.Diagnostics.Process.Start(psi);
+        p?.WaitForExit(5000);
+    }
+    catch { }
 }
 
 static (string RootDir, string WebSettingsPath, string WorkerSettingsPath) ResolveMasterConfiguratorLayout(string startBaseDir)

@@ -379,10 +379,12 @@ static string? ResolveCertFilePath(string? rawPath, string contentRootPath)
     string[] baseDirs =
     [
         contentRootPath,
+        Path.GetFullPath(Path.Combine(contentRootPath, "..")),
         Path.GetFullPath(Path.Combine(contentRootPath, "..", "..")),
         AppContext.BaseDirectory,
         Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..")),
         "/var/lib/doccontrol",
+        "/var/lib/doccontrol/data",
         "/etc/doccontrol"
     ];
 
@@ -445,7 +447,7 @@ static string[] ConfigureKestrelTlsAndResolveUrls(
         }
         catch (Exception ex)
         {
-            Log.Error(ex, "Ошибка загрузки SSL/TLS сертификата из '{CertPath}'. Выполняется аварийный откат на HTTP.", resolvedCertPath);
+            Log.Error(ex, "Ошибка загрузки SSL/TLS сертификата из '{CertPath}' (проверьте, что файл принадлежит пользователю службы doccontrol и пароль PFX верен). Выполняется аварийный откат на HTTP.", resolvedCertPath);
             bindingState.IsFallbackActive = true;
             bindingState.BindingErrorMessage = $"Ошибка загрузки SSL-сертификата ({ex.Message}). Выполнен откат на HTTP.";
         }
