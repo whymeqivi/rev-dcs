@@ -100,7 +100,14 @@ public static class NetworkBindingService
             fallbackPort = uri.Port;
         }
 
+        // Если выбранный порт (например 80/443 без CAP_NET_BIND_SERVICE) недоступен даже на localhost, откатываемся на 5237
         string fallbackUrl = $"http://localhost:{fallbackPort}";
+        var (canBindFallback, _, _) = ProbeAndResolveUrl(fallbackUrl);
+        if (!canBindFallback && fallbackPort != 5237)
+        {
+            fallbackPort = 5237;
+            fallbackUrl = $"http://localhost:{fallbackPort}";
+        }
         state.IsFallbackActive = true;
         state.ActiveUrls = fallbackUrl;
         state.BindingErrorMessage = string.Join("; ", errors);

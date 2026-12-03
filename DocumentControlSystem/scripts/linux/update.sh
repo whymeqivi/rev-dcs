@@ -148,27 +148,32 @@ else
     echo -e "Режим     : Локальная сборка репозитория (dev)"
 fi
 
-# 1. Безопасное обновление кода из Git (если репозиторий чист и не задан --skip-pull)
+# 1. Безопасное обновление кода из Git (поддержка как отдельного репо, так и монорепозитория rev-dcs)
 echo -e "\n${CYAN}[1/5] Проверка Git-репозитория...${NC}"
 if [ "$SKIP_PULL" -eq 1 ]; then
     echo -e "${YELLOW}[ПРОПУСК] git pull пропущен по флагу --skip-pull.${NC}"
-elif [ -d "${REPO_ROOT}/.git" ] && command -v git >/dev/null 2>&1; then
-    GIT_STATUS="$(git -C "${REPO_ROOT}" -c safe.directory="${REPO_ROOT}" status --porcelain 2>/dev/null || true)"
-    if [ -z "$GIT_STATUS" ]; then
-        echo -e "${CYAN}Рабочее дерево чистое — выполняется git pull --ff-only...${NC}"
-        REPO_OWNER="$(stat -c '%U' "${REPO_ROOT}/.git" 2>/dev/null || true)"
-        if [ "$EUID" -eq 0 ] && [ -n "$REPO_OWNER" ] && [ "$REPO_OWNER" != "root" ] && command -v sudo >/dev/null 2>&1; then
-            sudo -u "$REPO_OWNER" git -C "${REPO_ROOT}" pull --ff-only
+elif command -v git >/dev/null 2>&1; then
+    GIT_TOPLEVEL="$(git -C "${REPO_ROOT}" -c safe.directory='*' rev-parse --show-toplevel 2>/dev/null || true)"
+    if [ -n "$GIT_TOPLEVEL" ] && [ -d "${GIT_TOPLEVEL}/.git" ]; then
+        GIT_STATUS="$(git -C "${GIT_TOPLEVEL}" -c safe.directory="${GIT_TOPLEVEL}" status --porcelain 2>/dev/null || true)"
+        if [ -z "$GIT_STATUS" ]; then
+            echo -e "${CYAN}Рабочее дерево чистое (${GIT_TOPLEVEL}) — выполняется git pull --ff-only...${NC}"
+            REPO_OWNER="$(stat -c '%U' "${GIT_TOPLEVEL}/.git" 2>/dev/null || true)"
+            if [ "$EUID" -eq 0 ] && [ -n "$REPO_OWNER" ] && [ "$REPO_OWNER" != "root" ] && command -v sudo >/dev/null 2>&1; then
+                sudo -u "$REPO_OWNER" git -C "${GIT_TOPLEVEL}" pull --ff-only
+            else
+                git -C "${GIT_TOPLEVEL}" -c safe.directory="${GIT_TOPLEVEL}" pull --ff-only
+            fi
+            echo -e "${GREEN}[OK] Исходный код обновлён.${NC}"
         else
-            git -C "${REPO_ROOT}" -c safe.directory="${REPO_ROOT}" pull --ff-only
+            echo -e "${YELLOW}[ВНИМАНИЕ] В репозитории есть локальные незакоммиченные изменения — git pull пропущен.${NC}"
+            echo -e "${YELLOW}           Будет выполнена сборка текущего дерева (используйте --skip-pull для подавления предупреждения).${NC}"
         fi
-        echo -e "${GREEN}[OK] Исходный код обновлён.${NC}"
     else
-        echo -e "${YELLOW}[ВНИМАНИЕ] В репозитории есть локальные незакоммиченные изменения — git pull пропущен.${NC}"
-        echo -e "${YELLOW}           Будет выполнена сборка текущего дерева (используйте --skip-pull для подавления предупреждения).${NC}"
+        echo -e "${YELLOW}[ИНФО] Каталог не является Git-репозиторием — шаг pull пропущен.${NC}"
     fi
 else
-    echo -e "${YELLOW}[ИНФО] Каталог не является Git-репозиторием или git не установлен — шаг pull пропущен.${NC}"
+    echo -e "${YELLOW}[ИНФО] git не установлен — шаг pull пропущен.${NC}"
 fi
 
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
@@ -320,9 +325,16 @@ chmod 0640 "${ETC_DIR}/"*.json 2>/dev/null || true
 [ -f "${WORKER_DIR}/DocumentControl.Worker" ] && chmod +x "${WORKER_DIR}/DocumentControl.Worker"
 [ -f "${CONFIGURATOR_DIR}/DocumentControl.Configurator" ] && chmod +x "${CONFIGURATOR_DIR}/DocumentControl.Configurator"
 
-# 5. Перезапуск служб systemd и проверка статуса
-echo -e "\n${CYAN}[5/5] Запуск служб dcs-web.service и dcs-worker.service...${NC}"
+# 5. Обновление systemd unit-файлов, перезапуск служб и проверка статуса
+echo -e "\n${CYAN}[5/5] Обновление unit-файлов и запуск служб dcs-web.service и dcs-worker.service...${NC}"
 if command -v systemctl >/dev/null 2>&1; then
+    if [ -f "${REPO_ROOT}/scripts/linux/dcs-web.service" ]; then
+        install -m 0644 "${REPO_ROOT}/scripts/linux/dcs-web.service" /etc/systemd/system/dcs-web.service
+    fi
+    if [ -f "${REPO_ROOT}/scripts/linux/dcs-worker.service" ]; then
+        install -m 0644 "${REPO_ROOT}/scripts/linux/dcs-worker.service" /etc/systemd/system/dcs-worker.service
+    fi
+    systemctl daemon-reload
     systemctl restart dcs-web.service
     systemctl restart dcs-worker.service
     sleep 2

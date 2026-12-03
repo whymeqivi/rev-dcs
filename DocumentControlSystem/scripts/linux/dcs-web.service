@@ -36,6 +36,9 @@ KillMode=mixed
 TimeoutStopSec=25s
 
 # ── Systemd Security Hardening ──────────────────────────────────
+# Разрешаем непривилегированному пользователю doccontrol биндить порты 80/443 без root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true

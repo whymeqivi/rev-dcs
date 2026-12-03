@@ -8,6 +8,7 @@ using DocumentControl.Application.Security;
 using DocumentControl.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Serilog;
 
@@ -74,6 +75,22 @@ try
                   retainedFileCountLimit: 30,
                   outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}");
     });
+
+    // DataProtection: сохраняем ключи шифрования cookie в защищённый каталог (поддержка Linux ProtectHome=true)
+    try
+    {
+        string dpKeysDir = OperatingSystem.IsLinux() && Directory.Exists("/var/lib/doccontrol/keys")
+            ? "/var/lib/doccontrol/keys/dataprotection"
+            : Path.Combine(AppPathResolver.GetSharedBaseRoot(), "data", "keys", "dataprotection");
+        Directory.CreateDirectory(dpKeysDir);
+        builder.Services.AddDataProtection()
+            .PersistKeysToFileSystem(new DirectoryInfo(dpKeysDir))
+            .SetApplicationName("rev-dcs-master");
+    }
+    catch (Exception ex)
+    {
+        Log.Warning(ex, "Не удалось настроить постоянное хранилище ключей DataProtection.");
+    }
 
     // Cookie Authentication & RBAC Authorization
     builder.Services

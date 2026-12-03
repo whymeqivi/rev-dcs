@@ -151,19 +151,22 @@ update_nginx() {
 }
 
 update_app() {
-    if [ "$SKIP_PULL" -eq 0 ] && [ -n "$ROOT_DIR" ] && [ -d "${ROOT_DIR}/.git" ] && command -v git >/dev/null 2>&1; then
-        echo -e "\n${CYAN}>>> [Git] Проверка обновлений исходного кода (${ROOT_DIR})...${NC}"
-        GIT_STATUS="$(git -C "${ROOT_DIR}" -c safe.directory="${ROOT_DIR}" status --porcelain 2>/dev/null || true)"
-        if [ -z "$GIT_STATUS" ]; then
-            REPO_OWNER="$(stat -c '%U' "${ROOT_DIR}/.git" 2>/dev/null || true)"
-            if [ -n "$REPO_OWNER" ] && [ "$REPO_OWNER" != "root" ] && command -v sudo >/dev/null 2>&1; then
-                sudo -u "$REPO_OWNER" git -C "${ROOT_DIR}" pull --ff-only
+    if [ "$SKIP_PULL" -eq 0 ] && [ -n "$ROOT_DIR" ] && command -v git >/dev/null 2>&1; then
+        GIT_TOPLEVEL="$(git -C "${ROOT_DIR}" -c safe.directory='*' rev-parse --show-toplevel 2>/dev/null || true)"
+        if [ -n "$GIT_TOPLEVEL" ] && [ -d "${GIT_TOPLEVEL}/.git" ]; then
+            echo -e "\n${CYAN}>>> [Git] Проверка обновлений исходного кода (${GIT_TOPLEVEL})...${NC}"
+            GIT_STATUS="$(git -C "${GIT_TOPLEVEL}" -c safe.directory="${GIT_TOPLEVEL}" status --porcelain 2>/dev/null || true)"
+            if [ -z "$GIT_STATUS" ]; then
+                REPO_OWNER="$(stat -c '%U' "${GIT_TOPLEVEL}/.git" 2>/dev/null || true)"
+                if [ -n "$REPO_OWNER" ] && [ "$REPO_OWNER" != "root" ] && command -v sudo >/dev/null 2>&1; then
+                    sudo -u "$REPO_OWNER" git -C "${GIT_TOPLEVEL}" pull --ff-only
+                else
+                    git -C "${GIT_TOPLEVEL}" -c safe.directory="${GIT_TOPLEVEL}" pull --ff-only
+                fi
+                echo -e "${GREEN}[OK] Исходный код обновлён.${NC}"
             else
-                git -C "${ROOT_DIR}" -c safe.directory="${ROOT_DIR}" pull --ff-only
+                echo -e "${YELLOW}[ВНИМАНИЕ] В репозитории есть локальные изменения — git pull пропущен.${NC}"
             fi
-            echo -e "${GREEN}[OK] Исходный код обновлён.${NC}"
-        else
-            echo -e "${YELLOW}[ВНИМАНИЕ] В репозитории есть локальные изменения — git pull пропущен.${NC}"
         fi
     fi
 
@@ -217,6 +220,11 @@ update_app() {
         chmod +x "${APP_DIR}/DocumentControl.Verifier"
         [ -f "${CONFIGURATOR_DIR}/DocumentControl.Verifier.Configurator" ] && chmod +x "${CONFIGURATOR_DIR}/DocumentControl.Verifier.Configurator"
         echo -e "${GREEN}[OK] Файлы обновлены с сохранением конфигурации.${NC}"
+    fi
+
+    if [ -n "$ROOT_DIR" ] && [ -f "${ROOT_DIR}/deploy/systemd/dcs-verifier.service" ]; then
+        install -m 0644 "${ROOT_DIR}/deploy/systemd/dcs-verifier.service" /etc/systemd/system/dcs-verifier.service
+        systemctl daemon-reload
     fi
 
     echo -e "${CYAN}Запуск службы dcs-verifier...${NC}"

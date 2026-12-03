@@ -375,9 +375,14 @@ public sealed class BackgroundResyncService : IBackgroundResyncService, IHostedS
         }
     }
 
+    private int _disposed;
+
     public void Dispose()
     {
-        _shutdownCts.Cancel();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+
+        try { _shutdownCts.Cancel(); } catch (ObjectDisposedException) { }
         _shutdownCts.Dispose();
     }
 
