@@ -128,7 +128,7 @@ if [ ! -f "${ETC_DIR}/nodes.json" ]; then
     if [ -f "${WEB_DIR}/nodes.json" ]; then
         cp "${WEB_DIR}/nodes.json" "${ETC_DIR}/nodes.json"
     else
-        echo '{"VerifierNodes":{"Nodes":[]}}' > "${ETC_DIR}/nodes.json"
+        echo '{"VerifierNodes":[]}' > "${ETC_DIR}/nodes.json"
     fi
 fi
 if [ ! -f "${ETC_DIR}/web.appsettings.json" ] && [ -f "${WEB_DIR}/appsettings.json" ]; then

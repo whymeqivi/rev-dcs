@@ -9,6 +9,8 @@
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageReference Include="System.IO.FileSystem.AccessControl" Version="5.0.0" />
     <PackageReference Include="itext7" Version="9.8.0" />
+    <!-- Устраняет конфликт NU1605 на linux-x64 из транзитивного Microsoft.DotNet.PlatformAbstractions 1.1.0 внутри itext 9.8.0 -->
+    <PackageReference Include="Microsoft.DotNet.PlatformAbstractions" Version="3.1.6" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.10">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
