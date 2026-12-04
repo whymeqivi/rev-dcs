@@ -929,9 +929,11 @@ static void MenuStorageAndSecurity(string webPath, string workerPath)
         Console.WriteLine("  3. Добавить путь в белый список безопасности (Security:AllowedRoots)");
         Console.WriteLine("  4. Удалить путь из белого списка безопасности");
         Console.WriteLine("  5. Проверить доступность директории (SMB / тест прав на запись)");
+        if (OperatingSystem.IsLinux())
+            Console.WriteLine("  6. Удалить / отмонтировать SMB-шару (ОС, /etc/fstab, .cred и конфиг)");
         Console.WriteLine("  0. Назад в главное меню");
         Console.WriteLine();
-        Console.Write("Выберите действие [0-5]: ");
+        Console.Write(OperatingSystem.IsLinux() ? "Выберите действие [0-6]: " : "Выберите действие [0-5]: ");
 
         var choice = Console.ReadLine()?.Trim();
         if (string.IsNullOrEmpty(choice) || choice == "0") return;
@@ -957,6 +959,9 @@ static void MenuStorageAndSecurity(string webPath, string workerPath)
             case "5":
                 TestPathPermissions();
                 Pause();
+                break;
+            case "6" when OperatingSystem.IsLinux():
+                ManageMountedLinuxShares(webPath, workerPath);
                 break;
             default:
                 Console.ForegroundColor = ConsoleColor.Yellow;
@@ -1714,7 +1719,7 @@ static string? MountLinuxSmbShareWizard(string role, bool requireWriteTest)
         fstabLines.Add(fstabLine);
         File.WriteAllText(fstabPath, string.Join("\n", fstabLines) + "\n", new UTF8Encoding(false));
 
-        RunProcessCapture("umount", ["-l", mountPoint]);
+        StopAndUnmountLinuxMount(mountPoint);
         RunProcessCapture("systemctl", ["daemon-reload"]);
 
         Console.WriteLine($"\nМонтирование {normalizedShare} -> {mountPoint}...");
@@ -1747,6 +1752,286 @@ static string? MountLinuxSmbShareWizard(string role, bool requireWriteTest)
         Console.WriteLine($"[-] Ошибка настройки SMB-шары: {ex.Message}");
         Console.ResetColor();
         return null;
+    }
+}
+
+static void StopAndUnmountLinuxMount(string mountPoint)
+{
+    if (!OperatingSystem.IsLinux() || string.IsNullOrWhiteSpace(mountPoint))
+        return;
+
+    string norm = mountPoint.TrimEnd('/');
+    if (string.IsNullOrEmpty(norm))
+        return;
+
+    // 1. Останавливаем сгенерированные systemd юниты (.automount и .mount),
+    // иначе при первом же обращении к папке systemd-automount заново примонтирует старую шару.
+    var esc = RunProcessCapture("systemd-escape", ["--path", norm]);
+    if (esc.ExitCode == 0 && !string.IsNullOrWhiteSpace(esc.StdOut))
+    {
+        string unitBase = esc.StdOut.Trim();
+        RunProcessCapture("systemctl", ["stop", $"{unitBase}.automount", $"{unitBase}.mount"]);
+    }
+
+    // 2. Штатное размонтирование (с fallback на lazy umount -l, если файловый дескриптор ещё занят)
+    var um = RunProcessCapture("umount", [norm]);
+    if (um.ExitCode != 0)
+    {
+        RunProcessCapture("umount", ["-l", norm]);
+    }
+}
+
+static void ManageMountedLinuxShares(string webPath, string workerPath)
+{
+    while (true)
+    {
+        try { Console.Clear(); } catch { }
+        Console.ForegroundColor = ConsoleColor.Cyan;
+        Console.WriteLine("===============================================================");
+        Console.WriteLine("      УПРАВЛЕНИЕ И УДАЛЕНИЕ ПРИМОНТИРОВАННЫХ SMB-ШАР (LINUX)   ");
+        Console.WriteLine("===============================================================");
+        Console.ResetColor();
+
+        var uidRes = RunProcessCapture("id", ["-u"]);
+        if (uidRes.ExitCode != 0 || uidRes.StdOut.Trim() != "0")
+        {
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine("[-] Для отмонтирования и удаления шар из /etc/fstab требуются права root.");
+            Console.WriteLine("    Запустите конфигуратор командой: sudo rev-dcs master conf");
+            Console.ResetColor();
+            Pause();
+            return;
+        }
+
+        // Читаем текущие пути из конфига, чтобы подсветить роль шары
+        string cfgWatch = "";
+        string cfgOut = "";
+        try
+        {
+            string cfgFile = File.Exists(webPath) ? webPath : workerPath;
+            if (File.Exists(cfgFile))
+            {
+                var doc = JsonNode.Parse(File.ReadAllText(cfgFile));
+                cfgWatch = (doc?["FileMonitor"]?["WatchPath"]?.ToString() ?? doc?["Storage"]?["SourceRoot"]?.ToString() ?? "").TrimEnd('/');
+                cfgOut = (doc?["Storage"]?["OutputRoot"]?.ToString() ?? "").TrimEnd('/');
+            }
+        }
+        catch { }
+
+        // Собираем все CIFS/SMB/NFS записи из /etc/fstab и /proc/mounts
+        var entries = new Dictionary<string, (string Share, string MountPoint, string FsType, string? CredFile, bool InFstab, bool IsMounted)>(StringComparer.Ordinal);
+
+        if (File.Exists("/etc/fstab"))
+        {
+            foreach (var rawLine in File.ReadAllLines("/etc/fstab"))
+            {
+                var trimmed = rawLine.Trim();
+                if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#')) continue;
+                var cols = trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (cols.Length < 4) continue;
+                string fs = cols[2];
+                if (!fs.Equals("cifs", StringComparison.OrdinalIgnoreCase) &&
+                    !fs.Equals("smb3", StringComparison.OrdinalIgnoreCase) &&
+                    !fs.StartsWith("nfs", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string share = cols[0].Replace("\\040", " ");
+                string mnt = cols[1].Replace("\\040", " ").TrimEnd('/');
+                string? cred = null;
+                foreach (var opt in cols[3].Split(','))
+                {
+                    if (opt.StartsWith("credentials=", StringComparison.Ordinal))
+                    {
+                        cred = opt["credentials=".Length..].Trim();
+                        break;
+                    }
+                }
+                entries[mnt] = (share, mnt, fs, cred, true, false);
+            }
+        }
+
+        if (File.Exists("/proc/mounts"))
+        {
+            foreach (var rawLine in File.ReadAllLines("/proc/mounts"))
+            {
+                var cols = rawLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (cols.Length < 3) continue;
+                string fs = cols[2];
+                if (!fs.Equals("cifs", StringComparison.OrdinalIgnoreCase) &&
+                    !fs.Equals("smb3", StringComparison.OrdinalIgnoreCase) &&
+                    !fs.StartsWith("nfs", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string share = cols[0].Replace("\\040", " ");
+                string mnt = cols[1].Replace("\\040", " ").TrimEnd('/');
+                if (entries.TryGetValue(mnt, out var ex))
+                    entries[mnt] = (ex.Share, mnt, ex.FsType, ex.CredFile, ex.InFstab, true);
+                else
+                    entries[mnt] = (share, mnt, fs, null, false, true);
+            }
+        }
+
+        var list = entries.Values.OrderBy(e => e.MountPoint, StringComparer.Ordinal).ToList();
+        if (list.Count == 0)
+        {
+            Console.WriteLine("  Примонтированных SMB/CIFS/NFS шар не обнаружено (ни в /etc/fstab, ни в /proc/mounts).");
+            Console.WriteLine();
+            Pause();
+            return;
+        }
+
+        Console.WriteLine("Обнаруженные сетевые диски / шары:\n");
+        for (int i = 0; i < list.Count; i++)
+        {
+            var e = list[i];
+            var tags = new List<string>();
+            if (e.IsMounted) tags.Add("СМОНТИРОВАНА");
+            if (e.InFstab) tags.Add("fstab");
+            if (!string.IsNullOrEmpty(cfgWatch) && string.Equals(cfgWatch, e.MountPoint, StringComparison.Ordinal)) tags.Add("WatchPath");
+            if (!string.IsNullOrEmpty(cfgOut) && string.Equals(cfgOut, e.MountPoint, StringComparison.Ordinal)) tags.Add("OutputDir");
+
+            Console.WriteLine($"  {i + 1}. {e.MountPoint}");
+            Console.WriteLine($"     Шара: {e.Share} ({e.FsType}) [{string.Join(", ", tags)}]");
+            if (!string.IsNullOrEmpty(e.CredFile))
+                Console.WriteLine($"     Учётка: {e.CredFile}");
+        }
+
+        Console.WriteLine("\n  0. Назад");
+        Console.Write($"\nВведите номер шары для отмонтирования и удаления [0-{list.Count}]: ");
+        var pickRaw = Console.ReadLine()?.Trim();
+        if (string.IsNullOrEmpty(pickRaw) || pickRaw == "0") return;
+
+        if (!int.TryParse(pickRaw, out int pickIdx) || pickIdx < 1 || pickIdx > list.Count)
+        {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine("Неверный номер.");
+            Console.ResetColor();
+            Thread.Sleep(700);
+            continue;
+        }
+
+        var target = list[pickIdx - 1];
+        Console.ForegroundColor = ConsoleColor.Yellow;
+        Console.Write($"\nОтмонтировать '{target.MountPoint}' ({target.Share}) и удалить из ОС (/etc/fstab)? (y/n) [n]: ");
+        Console.ResetColor();
+        var confirm = Console.ReadLine()?.Trim().ToLowerInvariant();
+        if (confirm != "y" && confirm != "д" && confirm != "yes")
+        {
+            Console.WriteLine("Отменено.");
+            Pause();
+            continue;
+        }
+
+        try
+        {
+            // 1. Останавливаем systemd automount/mount и отмонтируем из ОС
+            Console.WriteLine("\n[1/4] Остановка automount и отмонтирование из ОС...");
+            StopAndUnmountLinuxMount(target.MountPoint);
+
+            // 2. Удаляем запись из /etc/fstab
+            Console.WriteLine("[2/4] Очистка /etc/fstab и обновление systemd...");
+            string escapedMount = target.MountPoint.Replace(" ", "\\040");
+            if (File.Exists("/etc/fstab"))
+            {
+                var lines = File.ReadAllLines("/etc/fstab").ToList();
+                int removed = lines.RemoveAll(line =>
+                {
+                    var trimmed = line.Trim();
+                    if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#')) return false;
+                    var cols = trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                    return cols.Length >= 2 && string.Equals(cols[1].TrimEnd('/'), escapedMount, StringComparison.Ordinal);
+                });
+                if (removed > 0)
+                {
+                    File.WriteAllText("/etc/fstab", string.Join("\n", lines) + "\n", new UTF8Encoding(false));
+                }
+            }
+            RunProcessCapture("systemctl", ["daemon-reload"]);
+
+            // 3. Удаляем файл учётных данных /etc/doccontrol/smb-*.cred (только внутри /etc/doccontrol/)
+            if (!string.IsNullOrEmpty(target.CredFile) &&
+                target.CredFile.StartsWith("/etc/doccontrol/", StringComparison.Ordinal) &&
+                File.Exists(target.CredFile))
+            {
+                try
+                {
+                    File.Delete(target.CredFile);
+                    Console.WriteLine($"[3/4] Удалён файл учётных данных: {target.CredFile}");
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[!] Не удалось удалить {target.CredFile}: {ex.Message}");
+                }
+            }
+            else
+            {
+                Console.WriteLine("[3/4] Файл учётных данных /etc/doccontrol/smb-*.cred не требуется удалять.");
+            }
+
+            // 4. Очистка ссылок на путь в конфиге ЦУ (WatchPath / SourceRoot / OutputRoot / AllowedRoots)
+            Console.Write("[4/4] Также убрать путь из настроек ЦУ (WatchPath / OutputDir / AllowedRoots)? (y/n) [y]: ");
+            var cleanCfg = Console.ReadLine()?.Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(cleanCfg) || cleanCfg == "y" || cleanCfg == "д" || cleanCfg == "yes")
+            {
+                foreach (string cfgPath in new[] { webPath, workerPath })
+                {
+                    UpdateConfig(cfgPath, doc =>
+                    {
+                        string? wp = doc["FileMonitor"]?["WatchPath"]?.ToString()?.TrimEnd('/');
+                        if (string.Equals(wp, target.MountPoint, StringComparison.Ordinal))
+                            doc["FileMonitor"]!["WatchPath"] = "";
+
+                        string? sr = doc["Storage"]?["SourceRoot"]?.ToString()?.TrimEnd('/');
+                        if (string.Equals(sr, target.MountPoint, StringComparison.Ordinal))
+                            doc["Storage"]!["SourceRoot"] = "";
+
+                        string? oroot = doc["Storage"]?["OutputRoot"]?.ToString()?.TrimEnd('/');
+                        if (string.Equals(oroot, target.MountPoint, StringComparison.Ordinal))
+                            doc["Storage"]!["OutputRoot"] = "";
+
+                        var roots = doc["Security"]?["AllowedRoots"]?.AsArray();
+                        if (roots != null)
+                        {
+                            for (int i = roots.Count - 1; i >= 0; i--)
+                            {
+                                if (string.Equals(roots[i]?.ToString()?.TrimEnd('/'), target.MountPoint, StringComparison.Ordinal))
+                                    roots.RemoveAt(i);
+                            }
+                        }
+                    });
+                }
+                Console.ForegroundColor = ConsoleColor.Green;
+                Console.WriteLine("[OK] Путь очищен из Web и Worker конфигов.");
+                Console.ResetColor();
+            }
+
+            // Безопасная проверка: удаляем саму папку точки монтирования только если она отмонтирована и пуста
+            var mpCheck = RunProcessCapture("mountpoint", ["-q", target.MountPoint]);
+            if (mpCheck.ExitCode != 0 && Directory.Exists(target.MountPoint) && !Directory.EnumerateFileSystemEntries(target.MountPoint).Any())
+            {
+                Console.Write($"Удалить пустую папку точки монтирования '{target.MountPoint}'? (y/n) [n]: ");
+                var rmDir = Console.ReadLine()?.Trim().ToLowerInvariant();
+                if (rmDir == "y" || rmDir == "д" || rmDir == "yes")
+                {
+                    Directory.Delete(target.MountPoint, recursive: false);
+                    Console.WriteLine($"[OK] Пустая папка '{target.MountPoint}' удалена.");
+                }
+            }
+
+            Console.ForegroundColor = ConsoleColor.Green;
+            Console.WriteLine($"\n[OK] Шара '{target.MountPoint}' полностью отмонтирована и удалена. Теперь можно подключить новую.");
+            Console.ResetColor();
+
+            PromptLinuxServiceRestartIfApplicable();
+        }
+        catch (Exception ex)
+        {
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine($"[-] Ошибка при удалении шары: {ex.Message}");
+            Console.ResetColor();
+        }
+
+        Pause();
     }
 }
 
