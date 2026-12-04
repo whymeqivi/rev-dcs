@@ -49,6 +49,8 @@ public static class InfrastructureServiceExtensions
             configuration.GetSection(StorageOptions.SectionName));
         services.Configure<UserActionsLogOptions>(
             configuration.GetSection(UserActionsLogOptions.SectionName));
+        services.Configure<TimeDisplayOptions>(
+            configuration.GetSection(TimeDisplayOptions.SectionName));
         services.Configure<VerifierNodesOptions>(configuration);
         services.PostConfigure<VerifierNodesOptions>(options =>
         {

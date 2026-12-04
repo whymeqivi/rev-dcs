@@ -1,6 +1,10 @@
+@using DocumentControl.Application.Common
+@using DocumentControl.Application.Options
 @using DocumentControl.Web
 @using DocumentControl.Web.Pages
 @using Microsoft.AspNetCore.Mvc
 @using Microsoft.AspNetCore.Mvc.RazorPages
 @using Microsoft.AspNetCore.Mvc.Rendering
+@using Microsoft.Extensions.Options
+@inject IOptionsMonitor<TimeDisplayOptions> TimeOptions
 @addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers

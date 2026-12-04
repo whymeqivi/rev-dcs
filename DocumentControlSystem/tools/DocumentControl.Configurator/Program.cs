@@ -32,7 +32,7 @@ while (true)
     Console.WriteLine("  3. 📂 Хранилище, папки и безопасность (WatchPath, OutputRoot, AllowedRoots, тест)");
     Console.WriteLine("  4. 🖨️ Обработка документов, печать и лимиты (Лимиты размера, QR-штамп)");
     Console.WriteLine("  5. 🗄️ База данных и обслуживание (SQLite, WAL, проверка, TTL)");
-    Console.WriteLine("  6. 📝 Системные настройки (Уровень логирования, сброс к эталону)");
+    Console.WriteLine("  6. 📝 Системные настройки (Логи, время / часовой пояс, аудит, сброс)");
     Console.WriteLine("  7. 🖥️ Управление узлами верификатора (nodes.json)");
     Console.WriteLine("  8. 💾 Резервное копирование и восстановление (БД, конфиги, мастер-ключ)");
     Console.WriteLine("  9. 👥 Управление пользователями ЦУ и аварийный сброс пароля Администратора");
@@ -199,10 +199,21 @@ static void ShowConfig(string webPath, string workerPath)
         Console.WriteLine($"  Path: {rawDbPath ?? "data/document_control.db"} ({resolvedDbPath})");
 
         Console.ForegroundColor = ConsoleColor.Green;
-        Console.WriteLine("\n─── Уровень логирования (Logging) ───");
+        Console.WriteLine("\n─── Уровень логирования и время (Logging & Time) ───");
         Console.ResetColor();
         string currentLogLevel = doc["Logging"]?["LogLevel"]?["Default"]?.ToString() ?? "Information";
+        string timeMode = doc["Time"]?["Mode"]?.ToString() ?? "System";
+        string timeZoneId = doc["Time"]?["TimeZoneId"]?.ToString() ?? "";
+        int manualOff = int.TryParse(doc["Time"]?["ManualOffsetMinutes"]?.ToString(), out var mo) ? mo : 0;
+        var previewOpts = new DocumentControl.Application.Options.TimeDisplayOptions
+        {
+            Mode = timeMode,
+            TimeZoneId = timeZoneId,
+            ManualOffsetMinutes = manualOff
+        };
+        var (nowDisp, nowOff) = DisplayTimeHelper.ConvertFromUtc(DateTime.UtcNow, previewOpts);
         Console.WriteLine($"  LogLevel:Default: {currentLogLevel}");
+        Console.WriteLine($"  Режим времени   : {timeMode}{(timeMode.Equals("TimeZone", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(timeZoneId) ? $" ({timeZoneId})" : "")} — сейчас: {nowDisp:dd.MM.yyyy HH:mm:ss} ({DisplayTimeHelper.FormatUtcOffset(nowOff)})");
     }
     catch (Exception ex)
     {
@@ -2553,6 +2564,7 @@ static void MenuSystem(string webPath, string workerPath)
         Console.ResetColor();
 
         string currentLevel = "Information";
+        string currentTimeSummary = "System";
         string p = File.Exists(webPath) ? webPath : workerPath;
         if (File.Exists(p))
         {
@@ -2560,18 +2572,26 @@ static void MenuSystem(string webPath, string workerPath)
             {
                 var doc = JsonNode.Parse(File.ReadAllText(p));
                 currentLevel = doc?["Logging"]?["LogLevel"]?["Default"]?.ToString() ?? "Information";
+                string tMode = doc?["Time"]?["Mode"]?.ToString() ?? "System";
+                string tTz = doc?["Time"]?["TimeZoneId"]?.ToString() ?? "";
+                int tOff = int.TryParse(doc?["Time"]?["ManualOffsetMinutes"]?.ToString(), out var parsedOff) ? parsedOff : 0;
+                var opts = new DocumentControl.Application.Options.TimeDisplayOptions { Mode = tMode, TimeZoneId = tTz, ManualOffsetMinutes = tOff };
+                var (nowDisp, offSpan) = DisplayTimeHelper.ConvertFromUtc(DateTime.UtcNow, opts);
+                currentTimeSummary = $"{tMode}{(tMode.Equals("TimeZone", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(tTz) ? $" ({tTz})" : "")} [{nowDisp:HH:mm:ss} {DisplayTimeHelper.FormatUtcOffset(offSpan)}]";
             }
             catch { }
         }
 
         Console.WriteLine($"  Уровень логирования (Logging:Default): {currentLevel}");
+        Console.WriteLine($"  Время и часовой пояс (Time)          : {currentTimeSummary}");
         Console.WriteLine();
         Console.WriteLine("  1. Настроить уровень логирования (Logging / LogLevel)");
         Console.WriteLine("  2. Сбросить / восстановить appsettings.json к эталону по умолчанию");
         Console.WriteLine("  3. 🛡️ Журнал действий пользователей (user_actions.log, ротация)");
+        Console.WriteLine("  4. 🕒 Время и часовой пояс (Time:Mode / TimeZone / ManualOffset)");
         Console.WriteLine("  0. Назад в главное меню");
         Console.WriteLine();
-        Console.Write("Выберите действие [0-3]: ");
+        Console.Write("Выберите действие [0-4]: ");
 
         var choice = Console.ReadLine()?.Trim();
         if (string.IsNullOrEmpty(choice) || choice == "0") return;
@@ -2589,6 +2609,9 @@ static void MenuSystem(string webPath, string workerPath)
             case "3":
                 ConfigureUserActionsLog(webPath, workerPath);
                 break;
+            case "4":
+                MenuTimeSettings(webPath, workerPath);
+                break;
             default:
                 Console.ForegroundColor = ConsoleColor.Yellow;
                 Console.WriteLine("Неизвестный пункт меню.");
@@ -2597,6 +2620,266 @@ static void MenuSystem(string webPath, string workerPath)
                 break;
         }
     }
+}
+
+static void MenuTimeSettings(string webPath, string workerPath)
+{
+    while (true)
+    {
+        try { Console.Clear(); } catch { }
+        Console.ForegroundColor = ConsoleColor.Cyan;
+        Console.WriteLine("===============================================================");
+        Console.WriteLine("          ВРЕМЯ И ЧАСОВОЙ ПОЯС ЦЕНТРА УПРАВЛЕНИЯ (TIME)        ");
+        Console.WriteLine("===============================================================");
+        Console.ResetColor();
+
+        string timeMode = "System";
+        string timeZoneId = "";
+        int manualOffsetMinutes = 0;
+
+        string p = File.Exists(webPath) ? webPath : workerPath;
+        if (File.Exists(p))
+        {
+            try
+            {
+                var doc = JsonNode.Parse(File.ReadAllText(p));
+                timeMode = doc?["Time"]?["Mode"]?.ToString() ?? "System";
+                timeZoneId = doc?["Time"]?["TimeZoneId"]?.ToString() ?? "";
+                if (int.TryParse(doc?["Time"]?["ManualOffsetMinutes"]?.ToString(), out int off))
+                    manualOffsetMinutes = off;
+            }
+            catch { }
+        }
+
+        var currentOpts = new DocumentControl.Application.Options.TimeDisplayOptions
+        {
+            Mode = timeMode,
+            TimeZoneId = timeZoneId,
+            ManualOffsetMinutes = manualOffsetMinutes
+        };
+        var (nowDisp, nowOff) = DisplayTimeHelper.ConvertFromUtc(DateTime.UtcNow, currentOpts);
+
+        Console.WriteLine($"  Текущий режим времени (Time:Mode)       : {timeMode}");
+        if (timeMode.Equals("TimeZone", StringComparison.OrdinalIgnoreCase))
+            Console.WriteLine($"  Часовой пояс (Time:TimeZoneId)          : {timeZoneId}");
+        else if (timeMode.Equals("ManualOffset", StringComparison.OrdinalIgnoreCase))
+            Console.WriteLine($"  Ручное смещение (ManualOffsetMinutes)   : {manualOffsetMinutes} мин. ({DisplayTimeHelper.FormatUtcOffset(TimeSpan.FromMinutes(manualOffsetMinutes))})");
+        Console.WriteLine($"  Текущее отображаемое время              : {nowDisp:dd.MM.yyyy HH:mm:ss} ({DisplayTimeHelper.FormatUtcOffset(nowOff)})");
+        Console.WriteLine($"  Часовой пояс ОС сервера                 : {TimeZoneInfo.Local.Id} ({DisplayTimeHelper.FormatUtcOffset(TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow))})");
+        Console.WriteLine();
+        Console.WriteLine("  1. Utc          — Всегда всемирное координированное время (UTC)");
+        Console.WriteLine("  2. System       — Системное время и часовой пояс этого сервера");
+        Console.WriteLine("  3. TimeZone     — Выбрать часовой пояс (UTC+3 Москва, UTC+5 Екатеринбург, UTC+7 Новосибирск, UTC+10 Владивосток и др.)");
+        Console.WriteLine("  4. ManualOffset — Вручную задать смещение в часах/минутах (или текущее время ЧЧ:ММ для авторасчёта)");
+        Console.WriteLine("  0. Назад");
+        Console.WriteLine();
+        Console.Write("Выберите действие [0-4]: ");
+
+        var choice = Console.ReadLine()?.Trim();
+        if (string.IsNullOrEmpty(choice) || choice == "0") return;
+
+        void SaveTimeConfig(Action<JsonObject> updater)
+        {
+            foreach (string cfgPath in new[] { webPath, workerPath })
+            {
+                UpdateConfig(cfgPath, doc =>
+                {
+                    if (doc["Time"] is not JsonObject timeObj)
+                    {
+                        timeObj = new JsonObject();
+                        doc["Time"] = timeObj;
+                    }
+                    updater(timeObj);
+                });
+            }
+        }
+
+        switch (choice)
+        {
+            case "1":
+                SaveTimeConfig(t => t["Mode"] = "Utc");
+                Console.ForegroundColor = ConsoleColor.Green;
+                Console.WriteLine("\n[OK] Режим времени установлен на: Utc (применяется в панели и user_actions.log на лету).");
+                Console.ResetColor();
+                Pause();
+                break;
+
+            case "2":
+                SaveTimeConfig(t => t["Mode"] = "System");
+                Console.ForegroundColor = ConsoleColor.Green;
+                Console.WriteLine($"\n[OK] Режим времени установлен на: System ({TimeZoneInfo.Local.Id}).");
+                Console.ResetColor();
+                Pause();
+                break;
+
+            case "3":
+                Console.WriteLine("\nВыберите часовой пояс:");
+                Console.WriteLine("  1. UTC+2  Калининград  (Europe/Kaliningrad / Kaliningrad Standard Time)");
+                Console.WriteLine("  2. UTC+3  Москва       (Europe/Moscow / Russian Standard Time)");
+                Console.WriteLine("  3. UTC+4  Самара       (Europe/Samara / Russia Time Zone 3)");
+                Console.WriteLine("  4. UTC+5  Екатеринбург (Asia/Yekaterinburg / Ekaterinburg Standard Time)");
+                Console.WriteLine("  5. UTC+7  Новосибирск  (Asia/Novosibirsk / N. Central Asia Standard Time)");
+                Console.WriteLine("  6. UTC+8  Иркутск      (Asia/Irkutsk / North Asia East Standard Time)");
+                Console.WriteLine("  7. UTC+10 Владивосток  (Asia/Vladivostok / Vladivostok Standard Time)");
+                Console.WriteLine("  8. Ввести произвольный системный ID часового пояса (IANA или Windows)");
+                Console.Write("Ваш выбор [1-8; 0 — отмена]: ");
+                var tzChoice = Console.ReadLine()?.Trim();
+                if (string.IsNullOrEmpty(tzChoice) || tzChoice == "0") break;
+
+                string? candidateTz = tzChoice switch
+                {
+                    "1" => ResolveMasterTimeZoneId("Europe/Kaliningrad", "Kaliningrad Standard Time"),
+                    "2" => ResolveMasterTimeZoneId("Europe/Moscow", "Russian Standard Time"),
+                    "3" => ResolveMasterTimeZoneId("Europe/Samara", "Russia Time Zone 3"),
+                    "4" => ResolveMasterTimeZoneId("Asia/Yekaterinburg", "Ekaterinburg Standard Time"),
+                    "5" => ResolveMasterTimeZoneId("Asia/Novosibirsk", "N. Central Asia Standard Time"),
+                    "6" => ResolveMasterTimeZoneId("Asia/Irkutsk", "North Asia East Standard Time"),
+                    "7" => ResolveMasterTimeZoneId("Asia/Vladivostok", "Vladivostok Standard Time"),
+                    "8" => PromptMasterCustomTimeZoneId(),
+                    _ => null
+                };
+
+                if (!string.IsNullOrWhiteSpace(candidateTz))
+                {
+                    try
+                    {
+                        var tzInfo = TimeZoneInfo.FindSystemTimeZoneById(candidateTz);
+                        SaveTimeConfig(t =>
+                        {
+                            t["Mode"] = "TimeZone";
+                            t["TimeZoneId"] = tzInfo.Id;
+                        });
+                        Console.ForegroundColor = ConsoleColor.Green;
+                        Console.WriteLine($"\n[OK] Установлен часовой пояс: {tzInfo.Id} ({DisplayTimeHelper.FormatUtcOffset(tzInfo.GetUtcOffset(DateTime.UtcNow))}).");
+                        Console.ResetColor();
+
+                        // На Linux (если запущено от root) предлагаем синхронизировать часовой пояс ОС,
+                        // чтобы системные логи Serilog (web-*.log, worker-*.log) и journalctl тоже шли в этом времени.
+                        if (OperatingSystem.IsLinux() && RunProcessCapture("id", ["-u"]).StdOut.Trim() == "0")
+                        {
+                            Console.Write($"Применить '{tzInfo.Id}' также на уровне ОС (timedatectl), чтобы логи Serilog и systemd тоже шли в этом времени? (y/n) [y]: ");
+                            var osAns = Console.ReadLine()?.Trim().ToLowerInvariant();
+                            if (string.IsNullOrEmpty(osAns) || osAns == "y" || osAns == "д" || osAns == "yes")
+                            {
+                                var tdRes = RunProcessCapture("timedatectl", ["set-timezone", tzInfo.Id]);
+                                if (tdRes.ExitCode == 0)
+                                {
+                                    Console.ForegroundColor = ConsoleColor.Green;
+                                    Console.WriteLine($"[OK] Часовой пояс ОС обновлён через timedatectl ({tzInfo.Id}).");
+                                    Console.ResetColor();
+                                    PromptLinuxServiceRestartIfApplicable();
+                                }
+                                else
+                                {
+                                    Console.ForegroundColor = ConsoleColor.Yellow;
+                                    Console.WriteLine($"[!] Не удалось применить timedatectl: {tdRes.StdErr.Trim()}");
+                                    Console.ResetColor();
+                                }
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        Console.ForegroundColor = ConsoleColor.Red;
+                        Console.WriteLine($"\n[-] Часовой пояс '{candidateTz}' не найден в операционной системе.");
+                        Console.ResetColor();
+                    }
+                }
+                Pause();
+                break;
+
+            case "4":
+                Console.WriteLine("\nЗадайте ручное смещение относительно UTC:");
+                Console.WriteLine("  • Введите смещение в часах (например: +3, 5, -4, +3:30)");
+                Console.WriteLine("  • Или введите текущее местное время в формате ЧЧ:ММ для автоматического расчёта смещения");
+                Console.Write("Введите смещение или текущее время [0 — отмена]: ");
+                var offsetInput = Console.ReadLine()?.Trim();
+                if (string.IsNullOrWhiteSpace(offsetInput)) break;
+                if (TryParseMasterManualOffsetMinutes(offsetInput, out int parsedMinutes))
+                {
+                    SaveTimeConfig(t =>
+                    {
+                        t["Mode"] = "ManualOffset";
+                        t["ManualOffsetMinutes"] = parsedMinutes;
+                    });
+                    Console.ForegroundColor = ConsoleColor.Green;
+                    Console.WriteLine($"\n[OK] Установлено ручное смещение: {parsedMinutes} мин. ({DisplayTimeHelper.FormatUtcOffset(TimeSpan.FromMinutes(parsedMinutes))}).");
+                    Console.ResetColor();
+                }
+                else
+                {
+                    Console.ForegroundColor = ConsoleColor.Red;
+                    Console.WriteLine("\n[-] Не удалось распознать смещение. Укажите часы (от -14 до +14, например +3) или время ЧЧ:ММ.");
+                    Console.ResetColor();
+                }
+                Pause();
+                break;
+        }
+    }
+}
+
+static string ResolveMasterTimeZoneId(string ianaId, string windowsId)
+{
+    try { return TimeZoneInfo.FindSystemTimeZoneById(ianaId).Id; }
+    catch
+    {
+        try { return TimeZoneInfo.FindSystemTimeZoneById(windowsId).Id; }
+        catch { return OperatingSystem.IsWindows() ? windowsId : ianaId; }
+    }
+}
+
+static string? PromptMasterCustomTimeZoneId()
+{
+    Console.Write("Введите ID часового пояса (например, Europe/Moscow или Russian Standard Time): ");
+    return Console.ReadLine()?.Trim();
+}
+
+static bool TryParseMasterManualOffsetMinutes(string? input, out int offsetMinutes)
+{
+    offsetMinutes = 0;
+    if (string.IsNullOrWhiteSpace(input)) return false;
+
+    string trimmed = input.Trim();
+    if (trimmed.StartsWith("UTC", StringComparison.OrdinalIgnoreCase))
+        trimmed = trimmed[3..].Trim();
+
+    if (int.TryParse(trimmed, out int val))
+    {
+        if (val >= -14 && val <= 14) { offsetMinutes = val * 60; return true; }
+        if (val >= -840 && val <= 840) { offsetMinutes = val; return true; }
+        return false;
+    }
+
+    if ((trimmed.StartsWith('+') || trimmed.StartsWith('-')) && trimmed.Contains(':'))
+    {
+        int sign = trimmed.StartsWith('-') ? -1 : 1;
+        var parts = trimmed[1..].Split(':');
+        if (parts.Length == 2 &&
+            int.TryParse(parts[0], out int h) && h >= 0 && h <= 14 &&
+            int.TryParse(parts[1], out int m) && m >= 0 && m < 60)
+        {
+            offsetMinutes = sign * (h * 60 + m);
+            return offsetMinutes >= -840 && offsetMinutes <= 840;
+        }
+    }
+
+    if (trimmed.Contains(':'))
+    {
+        var parts = trimmed.Split(':');
+        if (parts.Length == 2 &&
+            int.TryParse(parts[0], out int localHour) && localHour >= 0 && localHour < 24 &&
+            int.TryParse(parts[1], out int localMin) && localMin >= 0 && localMin < 60)
+        {
+            DateTime utcNow = DateTime.UtcNow;
+            int diff = (localHour * 60 + localMin) - (utcNow.Hour * 60 + utcNow.Minute);
+            while (diff > 14 * 60) diff -= 24 * 60;
+            while (diff < -12 * 60) diff += 24 * 60;
+            offsetMinutes = (int)Math.Round(diff / 15.0) * 15;
+            return offsetMinutes >= -840 && offsetMinutes <= 840;
+        }
+    }
+
+    return false;
 }
 
 static void ConfigureLogLevel(string webPath, string workerPath)

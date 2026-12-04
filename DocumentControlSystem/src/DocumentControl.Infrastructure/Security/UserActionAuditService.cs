@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using DocumentControl.Application.Common;
 using DocumentControl.Application.Interfaces;
 using DocumentControl.Application.Options;
 using DocumentControl.Application.Security;
@@ -82,7 +83,14 @@ public sealed class UserActionAuditService : IUserActionAuditService
         string statusText = success ? "SUCCESS" : "FAILED";
 
         DateTime nowUtc = DateTime.UtcNow;
-        string timestampStr = nowUtc.ToString("yyyy-MM-dd HH:mm:ss.fff 'UTC'", CultureInfo.InvariantCulture);
+        int? manualOffset = int.TryParse(_config["Time:ManualOffsetMinutes"], NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedOff)
+            ? parsedOff
+            : null;
+        string timestampStr = DisplayTimeHelper.FormatForAuditLog(
+            nowUtc,
+            _config["Time:Mode"],
+            _config["Time:TimeZoneId"],
+            manualOffset);
 
         string logLine = $"[{timestampStr}] [{statusText}] User='{cleanUser}' Role='{cleanRole}' Action='{cleanAction}' Target='{cleanTarget}' IP='{cleanIp}' Details='{cleanDetails}'";
 
@@ -246,7 +254,23 @@ public sealed class UserActionAuditService : IUserActionAuditService
             return null;
 
         string timeStr = match.Groups["time"].Value;
-        if (!DateTime.TryParse(timeStr, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var dt))
+        DateTime dt;
+        if (timeStr.EndsWith(" UTC", StringComparison.OrdinalIgnoreCase))
+        {
+            string withoutSuffix = timeStr[..^4].Trim();
+            dt = DateTime.TryParse(withoutSuffix, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsedUtc)
+                ? parsedUtc
+                : DateTime.UtcNow;
+        }
+        else if (DateTimeOffset.TryParse(timeStr, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dto))
+        {
+            dt = dto.UtcDateTime;
+        }
+        else if (DateTime.TryParse(timeStr, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var fallbackDt))
+        {
+            dt = fallbackDt;
+        }
+        else
         {
             dt = DateTime.UtcNow;
         }

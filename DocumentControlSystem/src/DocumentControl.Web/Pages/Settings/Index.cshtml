@@ -481,7 +481,7 @@
                                     }
                                 </td>
                                 <td class="text-muted text-sm">
-                                    @(u.LastLoginAt.HasValue ? u.LastLoginAt.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "—")
+                                    @(u.LastLoginAt.HasValue ? DisplayTimeHelper.Format(u.LastLoginAt.Value, TimeOptions.CurrentValue, "dd.MM.yyyy HH:mm") : "—")
                                 </td>
                                 <td>
                                     @if (isOwnerRow && !isCallerOwner)
@@ -576,7 +576,7 @@
                             {
                                 <tr>
                                     <td><code>@b.FileName</code></td>
-                                    <td class="text-sm">@b.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
+                                    <td class="text-sm">@DisplayTimeHelper.Format(b.CreatedAtUtc, TimeOptions.CurrentValue, "dd.MM.yyyy HH:mm:ss")</td>
                                     <td class="text-sm">@($"{b.SizeBytes / 1024.0:F1} КБ")</td>
                                     <td class="text-sm">@b.PackagesCount / @b.VersionsCount</td>
                                     <td class="text-muted text-sm">@(b.Label ?? "—")</td>

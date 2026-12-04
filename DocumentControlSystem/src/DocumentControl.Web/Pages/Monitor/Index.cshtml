@@ -151,7 +151,7 @@
                             data-event-path="@change.FullPath"
                             data-event-oldpath="@change.OldFullPath">
                             <td class="text-muted text-sm">
-                                @change.DetectedAt.ToLocalTime().ToString("HH:mm:ss")
+                                @DisplayTimeHelper.Format(change.DetectedAt, TimeOptions.CurrentValue, "HH:mm:ss")
                             </td>
                             <td>
                                 <span class="badge @badgeClass">@change.ChangeType</span>

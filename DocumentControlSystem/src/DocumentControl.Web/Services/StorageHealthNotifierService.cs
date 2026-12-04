@@ -1,10 +1,13 @@
 namespace DocumentControl.Web.Services;
 
+using DocumentControl.Application.Common;
 using DocumentControl.Application.Interfaces;
+using DocumentControl.Application.Options;
 using DocumentControl.Web.Hubs;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 /// <summary>
 /// Subscribes to storage health events from IFileSystemMonitorService and IOutputStorageService
@@ -16,17 +19,20 @@ public sealed class StorageHealthNotifierService : IHostedService
     private readonly IOutputStorageService _outputStorageService;
     private readonly IHubContext<NotificationHub> _hubContext;
     private readonly ILogger<StorageHealthNotifierService> _logger;
+    private readonly IOptionsMonitor<TimeDisplayOptions>? _timeOptions;
 
     public StorageHealthNotifierService(
         IFileSystemMonitorService monitorService,
         IOutputStorageService outputStorageService,
         IHubContext<NotificationHub> hubContext,
-        ILogger<StorageHealthNotifierService> logger)
+        ILogger<StorageHealthNotifierService> logger,
+        IOptionsMonitor<TimeDisplayOptions>? timeOptions = null)
     {
         _monitorService = monitorService;
         _outputStorageService = outputStorageService;
         _hubContext = hubContext;
         _logger = logger;
+        _timeOptions = timeOptions;
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -175,7 +181,7 @@ public sealed class StorageHealthNotifierService : IHostedService
                         fullPath = e.FullPath,
                         oldFullPath = e.OldFullPath,
                         detectedAt = e.DetectedAt.ToUnixTimeMilliseconds(),
-                        timeFormatted = e.DetectedAt.ToLocalTime().ToString("HH:mm:ss")
+                        timeFormatted = DisplayTimeHelper.Format(e.DetectedAt, _timeOptions?.CurrentValue, "HH:mm:ss")
                     });
             }
             catch (Exception ex)

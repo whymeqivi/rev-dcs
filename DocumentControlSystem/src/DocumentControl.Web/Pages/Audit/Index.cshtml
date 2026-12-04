@@ -180,7 +180,7 @@
                     {
                         <tr>
                             <td class="text-sm font-monospace" style="white-space:nowrap" title="@ev.TimestampUtc.ToString("O")">
-                                @ev.TimestampUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")
+                                @DisplayTimeHelper.Format(ev.TimestampUtc, TimeOptions.CurrentValue, "dd.MM.yyyy HH:mm:ss")
                             </td>
                             <td>
                                 <div style="display:flex;align-items:center;gap:6px">

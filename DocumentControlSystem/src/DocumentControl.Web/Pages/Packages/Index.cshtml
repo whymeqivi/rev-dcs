@@ -171,7 +171,7 @@ else
                             </div>
                         </td>
                         <td class="text-muted text-sm">
-                            @pkg.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                            @DisplayTimeHelper.Format(pkg.CreatedAt, TimeOptions.CurrentValue, "dd.MM.yyyy HH:mm")
                         </td>
                         <td>
                             @if (!pkg.Versions.Any())
@@ -224,7 +224,7 @@ else
                                                 </form>
                                             }
                                             <span class="version-date">
-                                                @ver.PublishedAt.ToLocalTime().ToString("dd.MM HH:mm")
+                                                @DisplayTimeHelper.Format(ver.PublishedAt, TimeOptions.CurrentValue, "dd.MM HH:mm")
                                             </span>
                                             <span class="badge @VersionBadgeClass(ver.Status) version-status-badge">
                                                 @VersionLabel(ver.Status)

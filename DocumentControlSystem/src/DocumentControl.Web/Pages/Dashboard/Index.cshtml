@@ -291,7 +291,7 @@
                                 }
                             </td>
                             <td class="text-muted text-sm" style="white-space:nowrap">
-                                @evt.DetectedAt.ToLocalTime().ToString("HH:mm:ss")
+                                @DisplayTimeHelper.Format(evt.DetectedAt, TimeOptions.CurrentValue, "HH:mm:ss")
                             </td>
                             <td>
                                 <span class="badge @EvtBadge(evt.ChangeType)">@evt.ChangeType</span>
