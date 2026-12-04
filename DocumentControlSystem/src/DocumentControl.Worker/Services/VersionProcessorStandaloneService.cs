@@ -337,7 +337,9 @@ public sealed class VersionProcessorStandaloneService : BackgroundService
     {
         try
         {
-            using var s = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            // Открываем строго на чтение (FileAccess.Read, FileShare.Read), чтобы воркер
+            // поддерживал Read-Only шары Источника (SourceRoot) и при этом ловил блокировку записи.
+            using var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             return false;
         }
         catch (IOException) { return true; }
