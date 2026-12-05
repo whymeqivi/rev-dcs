@@ -145,9 +145,16 @@ elif command -v dotnet >/dev/null 2>&1 && [ -f "${ROOT_DIR}/src/DocumentControl.
     chmod +x "${APP_DIR}/DocumentControl.Verifier"
     [ -f "${CONFIGURATOR_DIR}/DocumentControl.Verifier.Configurator" ] && chmod +x "${CONFIGURATOR_DIR}/DocumentControl.Verifier.Configurator"
     echo -e "${GREEN}[OK] Проекты Verifier и Configurator опубликованы в ${APP_DIR}.${NC}"
-elif [ ! -f "${APP_DIR}/DocumentControl.Verifier" ]; then
-    echo -e "${YELLOW}[ВНИМАНИЕ] Файл ${APP_DIR}/DocumentControl.Verifier не найден.${NC}"
-    echo -e "${YELLOW}Опубликуйте проект: dotnet publish src/DocumentControl.Verifier/DocumentControl.Verifier.csproj -c Release -r ${RUNTIME} -o ${APP_DIR}${NC}"
+elif [ -f "${APP_DIR}/DocumentControl.Verifier" ]; then
+    echo -e "${YELLOW}[ИНФО] Используются уже существующие бинарные файлы в ${APP_DIR}.${NC}"
+    chown -R dcs-verifier:dcs-verifier "${APP_DIR}"
+    chmod +x "${APP_DIR}/DocumentControl.Verifier"
+else
+    echo -e "${RED}[ОШИБКА] Не найден dotnet SDK в PATH (/usr/bin/dotnet) и отсутствуют предсобранные бинарники в bin/publish/${RUNTIME}.${NC}" >&2
+    echo -e "${YELLOW}Установите системный .NET 8 SDK (НЕ через snap!) и повторите запуск:${NC}" >&2
+    echo -e "  • Ubuntu 22.04/24.04 / Debian: sudo apt-get update && sudo apt-get install -y dotnet-sdk-8.0" >&2
+    echo -e "  • Ubuntu 26.04+ / прочие Linux: curl -sSL https://dot.net/v1/dotnet-install.sh | sudo bash /dev/stdin --channel 8.0 --install-dir /usr/share/dotnet && sudo ln -sf /usr/share/dotnet/dotnet /usr/bin/dotnet" >&2
+    exit 1
 fi
 
 # Копирование update.sh, установка глобального CLI /usr/local/bin/rev-dcs и регистрация в /etc/rev-dcs/paths.env (с сохранением MASTER_*)

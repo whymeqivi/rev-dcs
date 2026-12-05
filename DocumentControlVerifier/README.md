@@ -1,6 +1,6 @@
 # `rev-dcs` Node (`DocumentControlVerifier`)
 
-Автономный публичный сервис мгновенной проверки подлинности и актуальности проектной и рабочей документации по QR-коду со штампа чертежа или по номеру версии.
+Автономный публичный сервис мгновенной проверки подлинности и актуальности PDF-документов (чертежей, регламентов, спецификаций, договоров и других контролируемых документов) по QR-коду со штампа или по номеру версии.
 
 Входит в состав экосистемы **`rev-dcs`** в роли внешнего или периметрового узла верификации (**`rev-dcs` Node / Verifier**), принимающего криптографически подписанные метаданные от Центра Управления (**`rev-dcs` Master / `DocumentControlSystem`**).
 
@@ -41,12 +41,11 @@
 
 ### Linux
 ```bash
-chmod +x start-verifier.sh run-configurator.sh
-
+# Скрипты уже имеют флаг исполнения (+x) в Git
 # 1. Запуск интерактивного конфигуратора узла
 ./run-configurator.sh
 
-# 2. Запуск узла верификации
+# 2. Запуск узла верификации (по умолчанию http://127.0.0.1:5100)
 ./start-verifier.sh
 ```
 
@@ -73,18 +72,20 @@ rev-dcs help           # Справка по командам CLI
 
 ### Linux (`systemd` + `nginx`, песочница CIS)
 
-Поддерживаются Debian 11/12, Ubuntu 22.04/24.04, RHEL / Rocky / AlmaLinux 8/9:
+Поддерживаются Debian 11/12, Ubuntu 22.04/24.04/26.04+, RHEL / Rocky / AlmaLinux 8/9.
+
+> [!IMPORTANT]
+> **Перед запуском установите системный `.NET 8 SDK`** в `/usr/bin/dotnet` (`apt-get install -y dotnet-sdk-8.0` или официальный `dotnet-install.sh --channel 8.0 --install-dir /usr/share/dotnet` на Ubuntu 26.04+ — **не используйте `snap`**). См. подробные команды в [корневом README](../README.md#установка-пакетов-и-sdk-на-linux).
 
 ```bash
-sudo chmod +x deploy/linux/install.sh deploy/linux/update.sh
 sudo ./deploy/linux/install.sh
 ```
 
 Скрипт автоматически:
 1. Устанавливает `nginx` и настраивает обратный прокси (`deploy/nginx/dcs-verifier.conf` с `limit_req 30r/s`, защитными заголовками и `Stealth 404` для `/api/v1/`).
-2. Создаёт системного пользователя `dcs-verifier` (`/usr/sbin/nologin`) и защищённые каталоги `/opt/dcs-verifier`, `/etc/dcs-verifier`, `/var/lib/dcs-verifier`, `/var/log/dcs-verifier`.
-3. Публикует `DocumentControl.Verifier` и конфигуратор, активирует `dcs-verifier.service` (`ProtectSystem=strict`, `NoNewPrivileges=true`, `PrivateTmp=true`) и устанавливает `/usr/local/bin/rev-dcs`.
-4. Для привязки к Центру Управления запустите `sudo rev-dcs node conf` (или задайте `DCS_PUBLIC_KEY`, `DCS_SYNC_ROUTE_TOKEN`, `DCS_HEALTH_ROUTE_TOKEN` в `/etc/dcs-verifier/dcs-verifier.env` и выполните `sudo systemctl restart dcs-verifier`).
+2. Создаёт системного пользователя `dcs-verifier` (`/usr/sbin/nologin`), добавляет пользователя Nginx (`www-data` / `nginx`) в группу `dcs-verifier` для доступа к UNIX-сокету (`0660`) и защищает каталоги `/opt/dcs-verifier`, `/etc/dcs-verifier`, `/var/lib/dcs-verifier`, `/var/log/dcs-verifier`.
+3. Публикует `DocumentControl.Verifier` и конфигуратор, активирует `dcs-verifier.service` (`ProtectSystem=strict`, `NoNewPrivileges=true`, `PrivateTmp=true`, `UMask=0007`) и устанавливает `/usr/local/bin/rev-dcs`.
+4. Для привязки к Мастеру запустите `sudo rev-dcs node conf`: пропишите `DcsPublicKey`, разрешите IP Мастера (для подсети с маской CIDR, например `192.168.20.0/24`) в Nginx (`3 → 4`) и в `Sync:ApiAllowedHosts` (`5`), затем проверьте `nginx -t` и сделайте `sudo systemctl restart nginx`. На Linux конфигуратор по умолчанию экспортирует конфиг сразу в системный путь Nginx (`/etc/nginx/sites-available/dcs-verifier.conf` или `/etc/nginx/conf.d/dcs-verifier.conf`).
 
 ### Windows Service
 

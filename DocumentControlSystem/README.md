@@ -1,8 +1,8 @@
 # `rev-dcs` Master — Центр Управления (`DocumentControlSystem`)
 
-Промышленная система контроля версий проектной и рабочей документации, автоматической QR-маркировки PDF-чертежей и криптографически защищённой синхронизации с внешними узлами верификации.
+Промышленная система контроля версий PDF-документов, автоматической QR-маркировки и криптографически защищённой синхронизации с внешними узлами верификации. Подходит как для проектной и рабочей документации (чертежей, альбомов), так и для любых других задач версионирования PDF (регламентов, инструкций, спецификаций, договоров).
 
-Является ядром экосистемы **`rev-dcs`** (**`rev-dcs` Master / Центр Управления**) и работает в связке с автономными публичными узлами проверки актуальности чертежей **`rev-dcs` Node (`DocumentControlVerifier`)**.
+Является ядром экосистемы **`rev-dcs`** (**`rev-dcs` Master / Центр Управления**) и работает поверх внешней файловой системы компании (локальный диск, UNC-шары Windows или SMB/CIFS на Linux) в связке с автономными узлами проверки актуальности **`rev-dcs` Node (`DocumentControlVerifier`)**.
 
 > [!WARNING]
 > **Веб-панель Центра Управления (`DocumentControl.Web`) не предназначена для публичного доступа из интернета.**
@@ -68,7 +68,7 @@ DocumentControlSystem/
 > Не публикуйте порт веб-панели (`DocumentControl.Web`) напрямую в интернет — панель рассчитана только на работу в защищённой внутренней сети (LAN / VPN).
 
 ### Предварительные требования
-* **.NET 8 SDK** или новее.
+* **.NET 8 SDK** (на Linux установите системный пакет **ДО** запуска скриптов, **не используйте `snap`**: для Ubuntu 22.04/24.04 — `sudo apt-get install -y dotnet-sdk-8.0`; для Ubuntu 26.04+ / прочих Linux — `dotnet-install.sh --channel 8.0 --install-dir /usr/share/dotnet`).
 * **Для Linux:** системные шрифты TrueType (`DejaVuSans-Bold` или `LiberationSans-Bold`) для векторной отрисовки текста на PDF-штампах:
   * Debian / Ubuntu: `sudo apt-get update && sudo apt-get install -y fonts-dejavu-core`
   * RHEL / Rocky / AlmaLinux: `sudo dnf install -y dejavu-sans-fonts`
@@ -81,13 +81,13 @@ DocumentControlSystem/
 Консольный запуск из корня репозитория:
 ```bat
 .\run-configurator.bat   :: 1. Настройка путей хранения, ключей Ed25519 и узлов верификации
-.\start-web.bat          :: 2. Запуск веб-панели Центра Управления (по умолчанию http://localhost:5000)
+.\start-web.bat          :: 2. Запуск веб-панели Центра Управления (по умолчанию http://localhost:5237)
 .\start-worker.bat       :: 3. Запуск фонового обработчика комплектов и синхронизации
 ```
 
 ### Linux
 ```bash
-chmod +x scripts/install.sh
+# Скрипты уже имеют флаг исполнения (+x) в Git
 ./scripts/install.sh
 ```
 Консольный запуск из корня репозитория:
@@ -139,36 +139,34 @@ rev-dcs help             # Справка по доступным команда
 ### Linux `systemd` (`dcs-web.service` + `dcs-worker.service`)
 
 ```bash
-sudo chmod +x scripts/linux/install-systemd.sh
 sudo ./scripts/linux/install-systemd.sh
 ```
 
 * Проверяет (и при необходимости доустанавливает) шрифты `DejaVuSans-Bold` для генерации PDF-штампов.
 * Создаёт единого системного пользователя `doccontrol` (`/usr/sbin/nologin`), публикует `Web`, `Worker` и `Configurator` в `/opt/doccontrol/`.
-* Размещает общие конфигурационные файлы в `/etc/doccontrol/` (`web.appsettings.json`, `worker.appsettings.json` и единый `nodes.json`, подключённый симлинками к обоим сервисам), базу данных в `/var/lib/doccontrol/data/document_control.db` и закрытый ключ в `/var/lib/doccontrol/keys/dcs_master.key` с правами **`0600`**.
-* Активирует и запускает `dcs-web.service` и `dcs-worker.service` (`Type=notify`, песочница `ProtectSystem=strict`, `NoNewPrivileges=true`) и устанавливает глобальную команду `/usr/local/bin/rev-dcs`.
+* Размещает общие конфигурационные файлы в `/etc/doccontrol/` (`web.appsettings.json`, `worker.appsettings.json` и единый `nodes.json`), базу данных в `/var/lib/doccontrol/data/document_control.db` и закрытый ключ в `/var/lib/doccontrol/keys/dcs_master.key` с правами **`0600`**.
+* Активирует и запускает `dcs-web.service` и `dcs-worker.service` (`Type=notify`, `CAP_NET_BIND_SERVICE` для портов `80`/`443`, песочница `ProtectSystem=strict`, `ProtectHome=true`, запись во внешние шары через `/srv/doccontrol`), а также устанавливает глобальную команду `/usr/local/bin/rev-dcs`.
+* Встроенный мастер SMB (`sudo rev-dcs master conf` → раздел **3**) умеет автоматически монтировать/удалять сетевые шары в `/srv/doccontrol/` и тестировать права именно от пользователя `doccontrol`; настройка часового пояса для логов и панели находится в разделе **6 → 4**.
 
 ---
 
-## 6. Запуск тестов и требование к расположению репозиториев
+## 6. Запуск тестов и требование к расположению проектов
 
 Набор автоматических тестов `tests/DocumentControl.Tests` включает сквозные **End-to-End (E2E)** интеграционные сценарии (подписание пакетов Ed25519 в Мастере → HTTP-отправка → верификация и запись в реальный конвейер `DocumentControl.Verifier` через `WebApplicationFactory`).
 
 > [!IMPORTANT]
-> Проект `DocumentControl.Tests.csproj` содержит прямую ссылку на проект узла верификации (`..\..\..\DocumentControlVerifier\src\DocumentControl.Verifier\DocumentControl.Verifier.csproj`). Для сборки и прогона тестов **оба репозитория должны располагаться в одной родительской директории бок о бок**:
+> Проект `DocumentControl.Tests.csproj` содержит прямую ссылку на проект узла верификации (`..\..\..\DocumentControlVerifier\src\DocumentControl.Verifier\DocumentControl.Verifier.csproj`). При использовании единого монорепозитория **`rev-dcs`** каталоги уже расположены бок о бок:
 
 ```text
-repos/
-├── DocumentControlSystem/      # rev-dcs Master (текущий репозиторий)
+rev-dcs/
+├── DocumentControlSystem/      # rev-dcs Master (текущий каталог)
 └── DocumentControlVerifier/    # rev-dcs Node / Verifier (соседний каталог ../DocumentControlVerifier)
 ```
 
 Клонирование и запуск полного набора тестов:
 ```bash
-git clone <url>/DocumentControlSystem.git
-git clone <url>/DocumentControlVerifier.git
-
-cd DocumentControlSystem
+git clone https://github.com/whymeqivi/rev-dcs.git
+cd rev-dcs/DocumentControlSystem
 dotnet test DocumentControlSystem.slnx -c Release
 ```
 
@@ -211,7 +209,7 @@ dotnet test DocumentControlSystem.slnx -c Release
    ```powershell
    rev-dcs master update
    # эквивалентно прямому вызову:
-   # .\scripts\update.ps1   (или .\scripts\install-service.ps1)
+   # .\scripts\update.ps1
    ```
    *Что делает скрипт:* останавливает `DocControl.Worker` и `DocControl.Web`, сохраняет пользовательские `appsettings.json`, `nodes.json` и `.env` во временный бэкап, публикует свежие бинарники, возвращает конфигурации на место (не затрагивая `Data\document_control.db` и `Data\keys\dcs_master.key`) и запускает обе службы.
 3. Проверьте состояние служб:

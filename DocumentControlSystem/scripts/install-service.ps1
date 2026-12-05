@@ -15,10 +15,12 @@ param (
     [string]$Configuration = "Release",
     [string]$Runtime = "win-x64",
     [string]$WebServiceName = "DocControl.Web",
-    [string]$WorkerServiceName = "DocControl.Worker"
+    [string]$WorkerServiceName = "DocControl.Worker",
+    [switch]$Publish
 )
 
 $ErrorActionPreference = "Stop"
+[void]$Publish
 
 # 1. Проверка прав Администратора
 $currentPrincipal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
