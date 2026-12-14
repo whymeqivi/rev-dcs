@@ -1,0 +1,73 @@
+@page
+@model DocumentControl.Verifier.Pages.IndexModel
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+@{
+    ViewData["Title"] = "Проверка актуальности версии";
+    var uiOptions = new DocumentControl.Verifier.Services.VerifierUiOptions(Configuration);
+}
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>@ViewData["Title"]</title>
+    <link rel="icon" type="image/svg+xml" href="~/favicon.svg" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <div class="page-wrapper">
+        <header class="site-header">
+            <span class="site-logo" aria-hidden="true">
+                <svg class="icon-svg icon-svg--logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5.2 3.5Q4.6 3.1 4.3 3.9L3 10.6Q2.8 11.8 3.7 12.7L11.1 20.4Q12 21.3 12.9 20.4L20.3 12.7Q21.2 11.8 21 10.6L19.7 3.9Q19.4 3.1 18.8 3.5L15.4 8.3Q12 7.8 8.6 8.3Z"/>
+                    <path d="M3.4 11.6Q7.5 14.5 12 15.6Q16.5 14.5 20.6 11.6"/>
+                </svg>
+            </span>
+            <span class="site-title"><span class="site-title-accent">rev</span>-dcs · Реестр версий документов</span>
+        </header>
+
+        <main class="search-card">
+            <h1 class="search-title">Проверить версию</h1>
+            <p class="search-hint">Введите номер</p>
+
+            <form method="post" action="/" autocomplete="off" novalidate>
+                <div class="input-row">
+                    <input
+                        type="text"
+                        name="drawingId"
+                        id="drawingId"
+                        class="id-input @(Model.HasError ? "id-input--error" : "")"
+                        placeholder="Например: 000045"
+                        value="@Model.InputValue"
+                        maxlength="20"
+                        inputmode="numeric"
+                        autofocus
+                        aria-label="Номер версии"
+                        aria-describedby="@(Model.HasError ? "input-error" : null)"
+                    />
+                    <button type="submit" class="search-btn" aria-label="Проверить">
+                        Проверить →
+                    </button>
+                </div>
+                @if (Model.HasError)
+                {
+                    <p id="input-error" class="error-msg" role="alert">
+                        @Model.ErrorMessage
+                    </p>
+                }
+            </form>
+
+            <p class="search-note">
+                Также можно открыть ссылку напрямую:
+                <code class="url-example">/v/000045</code>
+            </p>
+        </main>
+
+        <footer class="site-footer">
+            @uiOptions.FooterText
+        </footer>
+    </div>
+</body>
+</html>

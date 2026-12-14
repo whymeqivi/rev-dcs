@@ -1,0 +1,307 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# rev-dcs — Unified Cross-Platform CLI for DocumentControlSystem & Verifier Node
+#
+# Commands:
+#   rev-dcs master conf     Launch DCS Master console configurator
+#   rev-dcs master update   Run safe Master server update script
+#   rev-dcs node conf       Launch Verifier Node console configurator
+#   rev-dcs node update     Run safe Verifier Node update script
+#   rev-dcs status          Display registered Master/Node paths & service states
+#   rev-dcs help            Show usage and current component registration
+# ==============================================================================
+
+set -euo pipefail
+
+CYAN='\033[0;36m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+GRAY='\033[0;90m'
+NC='\033[0m'
+
+MASTER_ROOT="${DCS_MASTER_ROOT:-}"
+MASTER_DEPLOY_DIR="${DCS_MASTER_DEPLOY_DIR:-}"
+NODE_ROOT="${DCS_NODE_ROOT:-}"
+NODE_DEPLOY_DIR="${DCS_NODE_DEPLOY_DIR:-}"
+
+load_paths_file() {
+    local env_file="$1"
+    [ -f "$env_file" ] || return 0
+
+    while IFS= read -r raw_line || [ -n "$raw_line" ]; do
+        local line
+        line="$(printf '%s' "$raw_line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+        [ -z "$line" ] && continue
+        case "$line" in
+            \#*) continue ;;
+        esac
+        line="${line#export }"
+        local key="${line%%=*}"
+        local val="${line#*=}"
+        [ "$key" = "$line" ] && continue
+
+        # Strip optional surrounding quotes
+        if [[ "$val" == \"*\" && "$val" == *\" ]]; then
+            val="${val:1:${#val}-2}"
+        elif [[ "$val" == \'*\' && "$val" == *\' ]]; then
+            val="${val:1:${#val}-2}"
+        fi
+
+        case "$key" in
+            MASTER_ROOT)
+                [ -z "$MASTER_ROOT" ] && [ -n "$val" ] && MASTER_ROOT="$val"
+                ;;
+            MASTER_DEPLOY_DIR)
+                [ -z "$MASTER_DEPLOY_DIR" ] && [ -n "$val" ] && MASTER_DEPLOY_DIR="$val"
+                ;;
+            NODE_ROOT)
+                [ -z "$NODE_ROOT" ] && [ -n "$val" ] && NODE_ROOT="$val"
+                ;;
+            NODE_DEPLOY_DIR)
+                [ -z "$NODE_DEPLOY_DIR" ] && [ -n "$val" ] && NODE_DEPLOY_DIR="$val"
+                ;;
+        esac
+    done < "$env_file"
+}
+
+# 1. Read system-wide /etc/rev-dcs/paths.env first, then user-level fallback ~/.config/rev-dcs/paths.env
+load_paths_file "/etc/rev-dcs/paths.env"
+if [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
+    SUDO_USER_HOME="$(getent passwd "${SUDO_USER}" 2>/dev/null | cut -d: -f6 || true)"
+    if [ -n "$SUDO_USER_HOME" ]; then
+        load_paths_file "${SUDO_USER_HOME}/.config/rev-dcs/paths.env"
+    fi
+fi
+if [ -n "${HOME:-}" ]; then
+    load_paths_file "${HOME}/.config/rev-dcs/paths.env"
+fi
+
+# 2. Sensible fallbacks (local repo checkout if invoked from repo, then /opt/doccontrol & /opt/dcs-verifier)
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CANDIDATE_REPO="$(cd "${SELF_DIR}/../.." 2>/dev/null && pwd || true)"
+if [ -z "$MASTER_ROOT" ] && [ -n "$CANDIDATE_REPO" ] && [ -f "${CANDIDATE_REPO}/DocumentControlSystem.slnx" ]; then
+    MASTER_ROOT="$CANDIDATE_REPO"
+fi
+if [ -z "$NODE_ROOT" ] && [ -n "$CANDIDATE_REPO" ] && [ -f "${CANDIDATE_REPO}/DocumentControlVerifier.slnx" ]; then
+    NODE_ROOT="$CANDIDATE_REPO"
+fi
+
+if [ -z "$MASTER_DEPLOY_DIR" ] && [ -d "/opt/doccontrol" ]; then
+    if [ -d "/opt/doccontrol/web" ] || [ -d "/opt/doccontrol/worker" ] || [ -d "/opt/doccontrol/configurator" ]; then
+        MASTER_DEPLOY_DIR="/opt/doccontrol"
+    fi
+fi
+
+if [ -z "$NODE_DEPLOY_DIR" ] && [ -d "/opt/dcs-verifier" ]; then
+    if [ -f "/opt/dcs-verifier/DocumentControl.Verifier" ] || [ -f "/opt/dcs-verifier/DocumentControl.Verifier.dll" ] || [ -d "/opt/dcs-verifier/configurator" ]; then
+        NODE_DEPLOY_DIR="/opt/dcs-verifier"
+    fi
+fi
+
+format_service_state() {
+    local unit="$1"
+    if ! command -v systemctl >/dev/null 2>&1; then
+        printf "${GRAY}systemd недоступен${NC}"
+        return
+    fi
+    local state
+    state="$(systemctl is-active "$unit" 2>/dev/null || true)"
+    case "$state" in
+        active)
+            printf "${GREEN}active (запущена)${NC}"
+            ;;
+        activating|reloading)
+            printf "${YELLOW}%s${NC}" "$state"
+            ;;
+        failed)
+            printf "${RED}failed (ошибка)${NC}"
+            ;;
+        inactive)
+            if systemctl list-unit-files "$unit" >/dev/null 2>&1 && systemctl list-unit-files "$unit" 2>/dev/null | grep -q "$unit"; then
+                printf "${YELLOW}inactive (остановлена)${NC}"
+            else
+                printf "${GRAY}не установлена${NC}"
+            fi
+            ;;
+        *)
+            printf "${GRAY}не установлена${NC}"
+            ;;
+    esac
+}
+
+print_status() {
+    echo -e "${CYAN}==================================================================${NC}"
+    echo -e "${CYAN}   rev-dcs — Единый CLI управления экосистемой (Master & Node)    ${NC}"
+    echo -e "${CYAN}==================================================================${NC}"
+
+    echo -e "\n${GREEN}[DCS Master — Центр управления]${NC}"
+    echo -e "  Исходники (MASTER_ROOT)       : ${MASTER_ROOT:-(не зарегистрирован)}"
+    echo -e "  Публикация (MASTER_DEPLOY_DIR): ${MASTER_DEPLOY_DIR:-(не развёрнут в /opt/doccontrol)}"
+    echo -e "  Служба dcs-web.service        : $(format_service_state dcs-web.service)"
+    echo -e "  Служба dcs-worker.service     : $(format_service_state dcs-worker.service)"
+
+    echo -e "\n${GREEN}[DCS Node — Узел верификатора]${NC}"
+    echo -e "  Исходники (NODE_ROOT)         : ${NODE_ROOT:-(не зарегистрирован)}"
+    echo -e "  Публикация (NODE_DEPLOY_DIR)  : ${NODE_DEPLOY_DIR:-(не развёрнут в /opt/dcs-verifier)}"
+    echo -e "  Служба dcs-verifier.service   : $(format_service_state dcs-verifier.service)"
+    echo -e "  Прокси nginx.service          : $(format_service_state nginx.service)"
+    echo ""
+}
+
+print_help() {
+    print_status
+    echo -e "${CYAN}Использование:${NC}"
+    echo -e "  rev-dcs master conf             Запуск консольного конфигуратора ЦУ (Master)"
+    echo -e "  rev-dcs master update [опции]   Безопасное обновление ЦУ из GitHub с сохранением БД и конфигов"
+    echo -e "  rev-dcs node conf               Запуск консольного конфигуратора узла Верификатора (Node)"
+    echo -e "  rev-dcs node update [опции]     Безопасное обновление узла Верификатора и Nginx"
+    echo -e "  rev-dcs status                  Просмотр путей регистрации и статуса служб"
+    echo -e "  rev-dcs help                    Вывод этой справки"
+    echo ""
+}
+
+run_master_conf() {
+    export DOTNET_CLI_TELEMETRY_OPTOUT=1
+    export DOTNET_NOLOGO=1
+
+    if [ -n "$MASTER_DEPLOY_DIR" ] && [ -f "${MASTER_DEPLOY_DIR}/configurator/DocumentControl.Configurator.dll" ]; then
+        cd "$MASTER_DEPLOY_DIR"
+        export DCS_MASTER_DEPLOY_DIR="$MASTER_DEPLOY_DIR"
+        [ -n "$MASTER_ROOT" ] && export DCS_MASTER_ROOT="$MASTER_ROOT"
+        exec dotnet "${MASTER_DEPLOY_DIR}/configurator/DocumentControl.Configurator.dll" "$@"
+    elif [ -n "$MASTER_DEPLOY_DIR" ] && [ -x "${MASTER_DEPLOY_DIR}/configurator/DocumentControl.Configurator" ]; then
+        cd "$MASTER_DEPLOY_DIR"
+        export DCS_MASTER_DEPLOY_DIR="$MASTER_DEPLOY_DIR"
+        [ -n "$MASTER_ROOT" ] && export DCS_MASTER_ROOT="$MASTER_ROOT"
+        exec "${MASTER_DEPLOY_DIR}/configurator/DocumentControl.Configurator" "$@"
+    elif [ -n "$MASTER_ROOT" ] && [ -f "${MASTER_ROOT}/tools/DocumentControl.Configurator/DocumentControl.Configurator.csproj" ]; then
+        cd "$MASTER_ROOT"
+        export DCS_MASTER_ROOT="$MASTER_ROOT"
+        exec dotnet run --project "${MASTER_ROOT}/tools/DocumentControl.Configurator/DocumentControl.Configurator.csproj" -- "$@"
+    else
+        echo -e "${RED}[ОШИБКА] Компонент DCS Master не найден на этом сервере.${NC}" >&2
+        echo -e "Запустите ./scripts/install.sh или sudo ./scripts/linux/install-systemd.sh в каталоге DocumentControlSystem." >&2
+        exit 1
+    fi
+}
+
+run_node_conf() {
+    export DOTNET_CLI_TELEMETRY_OPTOUT=1
+    export DOTNET_NOLOGO=1
+
+    if [ -n "$NODE_DEPLOY_DIR" ] && [ -f "${NODE_DEPLOY_DIR}/configurator/DocumentControl.Verifier.Configurator.dll" ]; then
+        cd "$NODE_DEPLOY_DIR"
+        export DCS_NODE_DEPLOY_DIR="$NODE_DEPLOY_DIR"
+        [ -n "$NODE_ROOT" ] && export DCS_NODE_ROOT="$NODE_ROOT"
+        exec dotnet "${NODE_DEPLOY_DIR}/configurator/DocumentControl.Verifier.Configurator.dll" "$@"
+    elif [ -n "$NODE_DEPLOY_DIR" ] && [ -x "${NODE_DEPLOY_DIR}/configurator/DocumentControl.Verifier.Configurator" ]; then
+        cd "$NODE_DEPLOY_DIR"
+        export DCS_NODE_DEPLOY_DIR="$NODE_DEPLOY_DIR"
+        [ -n "$NODE_ROOT" ] && export DCS_NODE_ROOT="$NODE_ROOT"
+        exec "${NODE_DEPLOY_DIR}/configurator/DocumentControl.Verifier.Configurator" "$@"
+    elif [ -n "$NODE_ROOT" ] && [ -f "${NODE_ROOT}/tools/DocumentControl.Verifier.Configurator/DocumentControl.Verifier.Configurator.csproj" ]; then
+        cd "$NODE_ROOT"
+        export DCS_NODE_ROOT="$NODE_ROOT"
+        exec dotnet run --project "${NODE_ROOT}/tools/DocumentControl.Verifier.Configurator/DocumentControl.Verifier.Configurator.csproj" -- "$@"
+    else
+        echo -e "${RED}[ОШИБКА] Компонент Verifier Node не найден на этом сервере.${NC}" >&2
+        echo -e "Запустите sudo ./deploy/linux/install.sh в каталоге DocumentControlVerifier." >&2
+        exit 1
+    fi
+}
+
+run_master_update() {
+    local update_script=""
+    if [ -n "$MASTER_ROOT" ] && [ -f "${MASTER_ROOT}/scripts/linux/update.sh" ]; then
+        update_script="${MASTER_ROOT}/scripts/linux/update.sh"
+    elif [ -n "$MASTER_DEPLOY_DIR" ] && [ -f "${MASTER_DEPLOY_DIR}/update.sh" ]; then
+        update_script="${MASTER_DEPLOY_DIR}/update.sh"
+    fi
+
+    if [ -z "$update_script" ]; then
+        echo -e "${RED}[ОШИБКА] Скрипт обновления Master (scripts/linux/update.sh) не найден.${NC}" >&2
+        echo -e "Проверьте регистрацию MASTER_ROOT в /etc/rev-dcs/paths.env или ~/.config/rev-dcs/paths.env." >&2
+        exit 1
+    fi
+
+    if [ "$EUID" -ne 0 ] && [ -d "/opt/doccontrol" ] && command -v sudo >/dev/null 2>&1; then
+        exec sudo bash "$update_script" "$@"
+    else
+        exec bash "$update_script" "$@"
+    fi
+}
+
+run_node_update() {
+    local update_script=""
+    if [ -n "$NODE_ROOT" ] && [ -f "${NODE_ROOT}/deploy/linux/update.sh" ]; then
+        update_script="${NODE_ROOT}/deploy/linux/update.sh"
+    elif [ -n "$NODE_DEPLOY_DIR" ] && [ -f "${NODE_DEPLOY_DIR}/update.sh" ]; then
+        update_script="${NODE_DEPLOY_DIR}/update.sh"
+    fi
+
+    if [ -z "$update_script" ]; then
+        echo -e "${RED}[ОШИБКА] Скрипт обновления Node (deploy/linux/update.sh) не найден.${NC}" >&2
+        echo -e "Проверьте регистрацию NODE_ROOT в /etc/rev-dcs/paths.env или ~/.config/rev-dcs/paths.env." >&2
+        exit 1
+    fi
+
+    if [ "$EUID" -ne 0 ] && command -v sudo >/dev/null 2>&1; then
+        exec sudo bash "$update_script" "$@"
+    else
+        exec bash "$update_script" "$@"
+    fi
+}
+
+TARGET="${1:-help}"
+ACTION="${2:-}"
+
+case "$TARGET" in
+    master)
+        shift || true
+        case "${1:-}" in
+            conf|config|configurator)
+                shift || true
+                run_master_conf "$@"
+                ;;
+            update|upgrade)
+                shift || true
+                run_master_update "$@"
+                ;;
+            *)
+                echo -e "${RED}[ОШИБКА] Неизвестная команда для master: '${ACTION}'${NC}" >&2
+                echo -e "Доступно: ${CYAN}rev-dcs master conf${NC} | ${CYAN}rev-dcs master update${NC}" >&2
+                exit 1
+                ;;
+        esac
+        ;;
+    node|verifier)
+        shift || true
+        case "${1:-}" in
+            conf|config|configurator)
+                shift || true
+                run_node_conf "$@"
+                ;;
+            update|upgrade)
+                shift || true
+                run_node_update "$@"
+                ;;
+            *)
+                echo -e "${RED}[ОШИБКА] Неизвестная команда для node: '${ACTION}'${NC}" >&2
+                echo -e "Доступно: ${CYAN}rev-dcs node conf${NC} | ${CYAN}rev-dcs node update${NC}" >&2
+                exit 1
+                ;;
+        esac
+        ;;
+    status)
+        print_status
+        ;;
+    help|--help|-h|"")
+        print_help
+        ;;
+    *)
+        echo -e "${RED}[ОШИБКА] Неизвестная команда: '${TARGET}'${NC}" >&2
+        print_help
+        exit 1
+        ;;
+esac

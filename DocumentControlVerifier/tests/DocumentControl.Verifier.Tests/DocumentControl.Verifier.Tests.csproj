@@ -1,0 +1,70 @@
+﻿<!--
+  ╔══════════════════════════════════════════════════════════════════════════╗
+  ║  DocumentControl.Verifier.Tests — промышленные тесты верификатора       ║
+  ║                                                                          ║
+  ║  Три уровня:                                                             ║
+  ║  1. Unit — изолированные тесты алгоритмов безопасности (HMAC, Replay)   ║
+  ║  2. Integration — SQLite WAL + VerificationRepository                   ║
+  ║  3. E2E — WebApplicationFactory (реальный ASP.NET Core pipeline)        ║
+  ║                                                                          ║
+  ║  ПАСПОРТ ЗАВИСИМОСТЕЙ:                                                  ║
+  ║  ► xunit 2.9.3 — актуальная стабильная версия, 500M+ загрузок NuGet    ║
+  ║  ► Microsoft.AspNetCore.Mvc.Testing 8.0.10 — официальный MS-пакет       ║
+  ║    для E2E тестов без реального HTTP (in-process TestServer)             ║
+  ║  ► coverlet.collector — покрытие кода для CI/CD pipeline                ║
+  ╚══════════════════════════════════════════════════════════════════════════╝
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Directory.Build.props задаёт: TargetFramework=net8.0, Nullable, ImplicitUsings -->
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Test runner (Microsoft) -->
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+
+    <!--
+      xUnit 2.9.3: актуальная стабильная ветка. Нет CVE.
+      Оригинальный издатель: xunit.net (Brad Wilson, James Newkirk).
+      500M+ загрузок NuGet — абсолютный стандарт .NET-тестирования.
+    -->
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+
+    <!--
+      WebApplicationFactory — E2E тесты без запуска реального сервера.
+      Версия строго совпадает с runtime проекта (8.0.10 LTS).
+
+      ПАСПОРТ РИСКОВ:
+      - WebApplicationFactory грузит весь DI-контейнер включая SQLite.
+        Тест-БД должна быть изолированной (temp-файл или :memory:).
+        Иначе тесты могут влиять на production-данные при неправильной конфигурации.
+      - Решение: переопределяем ConnectionString в WebApplicationFactory через
+        WithWebHostBuilder -> ConfigureAppConfiguration.
+    -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="8.0.10" />
+
+    <!-- Code coverage для CI/CD (GitHub Actions, Azure DevOps) -->
+    <PackageReference Include="coverlet.collector" Version="6.0.4">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Ссылка на основной проект для E2E тестирования -->
+    <ProjectReference Include="..\..\src\DocumentControl.Verifier\DocumentControl.Verifier.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Global using для xUnit — не нужен явный using Xunit в каждом файле -->
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

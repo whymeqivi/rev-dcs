@@ -1,0 +1,12 @@
+@page "/"
+@using DocumentControl.Application.Security
+@{
+    if (User.IsInRole(RbacPolicies.RoleGuest))
+    {
+        Response.Redirect("/packages");
+    }
+    else
+    {
+        Response.Redirect("/dashboard");
+    }
+}
